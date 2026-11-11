@@ -44,6 +44,25 @@ RTC_DATA_ATTR uint32_t g_batteryElapsedSeconds = 0;
 RTC_DATA_ATTR uint8_t g_wifiChannel = 0;
 RTC_DATA_ATTR uint8_t g_wifiBssid[6] = {0, 0, 0, 0, 0, 0};
 
+// 固件升级后如果 RTC 布局变化，递增这个版本号，让设备丢弃旧 RTC 状态。
+#define RTC_STATE_VERSION 1UL
+RTC_DATA_ATTR uint32_t g_rtcStateVersion = 0;
+
+static void resetRtcStateIfNeeded() {
+    if (g_rtcStateVersion == RTC_STATE_VERSION) return;
+    g_lastState[0] = '\0';
+    g_pollSeconds = (uint32_t)POLL_MINUTES * 60UL;
+    g_failCount = 0;
+    g_hasImage = false;
+    g_lastLowBattery = false;
+    g_lastBatteryMv = 0;
+    g_lastBatteryPct = 0;
+    g_batteryElapsedSeconds = 0;
+    g_wifiChannel = 0;
+    memset(g_wifiBssid, 0, sizeof(g_wifiBssid));
+    g_rtcStateVersion = RTC_STATE_VERSION;
+}
+
 static uint8_t g_frame[30000];
 
 struct Manifest {
@@ -305,6 +324,7 @@ void setup() {
 
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
     bool buttonWake = (cause == ESP_SLEEP_WAKEUP_GPIO);
+    resetRtcStateIfNeeded();
     logPrintf("\n[door] boot version=%d wake=%s\n", FIRMWARE_VERSION,
               buttonWake ? "button" : (cause == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "power"));
 

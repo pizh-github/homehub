@@ -1406,6 +1406,21 @@ function electricityMonthDay(value) {
   return match ? `${match[2]}-${match[3]}` : String(value || "");
 }
 
+function electricityAccountName(account) {
+  const name = String(account?.name || "").trim();
+  if (!name || name.includes(":") || name.length > 24) {
+    const suffix = String(account?.numberSuffix || "").trim();
+    return suffix ? `用电户号 ****${suffix}` : "用电户号";
+  }
+  return name;
+}
+
+function electricityAccountAddress(account) {
+  const address = String(account?.address || "").trim();
+  if (!address || address.includes(":") || address.length > 80) return "";
+  return address;
+}
+
 function electricityKpi(label, value, unit, hint, cost) {
   const digits = unit === "元" ? 2 : 1;
   const costNumber = cost === null || cost === undefined ? null : Number(cost);
@@ -1445,9 +1460,13 @@ function renderElectricityOverview() {
   state.electricityAccountId = account.id;
   const settings = electricity.settings || {};
   const accountSelect = accounts.length > 1
-    ? `<select class="electricity-account-select" data-electricity-account aria-label="选择用电户号">${accounts.map((item) => `<option value="${escapeHtml(item.id)}"${item.id === account.id ? " selected" : ""}>${escapeHtml(item.name || `用电户号 ****${item.numberSuffix || ""}`)}</option>`).join("")}</select>`
+    ? `<select class="electricity-account-select" data-electricity-account aria-label="选择用电户号">${accounts.map((item) => `<option value="${escapeHtml(item.id)}"${item.id === account.id ? " selected" : ""}>${escapeHtml(electricityAccountName(item))}</option>`).join("")}</select>`
     : "";
-  const daily = Array.isArray(account.daily) ? account.daily.slice(-30) : [];
+  const daily = Array.isArray(account.daily)
+    ? account.daily
+      .filter((item) => !account.latestDate || String(item.day || "") <= String(account.latestDate))
+      .slice(-30)
+    : [];
   const maxUsage = daily.reduce((max, item) => Math.max(max, Number(item.usage) || 0), 0);
   const days = daily.map((item) => {
     const usage = Number(item.usage);
@@ -1502,7 +1521,7 @@ function renderElectricityOverview() {
       <div class="electricity-chart-head"><span>近 30 天日用电</span><span>${daily.length ? `最高 ${formatElectricityNumber(maxUsage)} 度` : "暂无数据"}</span></div>
       ${daily.length ? `<div class="electricity-days-scroll"><div class="electricity-days">${days}</div></div><p class="electricity-chart-summary">${escapeHtml(summary)}</p>` : `<p class="electricity-empty">暂无可用的日用电数据。</p>`}
     </div>
-    ${account.name || account.address ? `<p class="electricity-empty">${escapeHtml(account.name || `用电户号 ****${account.numberSuffix || ""}`)}${account.address ? ` · ${escapeHtml(account.address)}` : ""}</p>` : ""}
+    <p class="electricity-empty">${escapeHtml(electricityAccountName(account))}${electricityAccountAddress(account) ? ` · ${escapeHtml(electricityAccountAddress(account))}` : ""}</p>
     ${alerts.map((text) => `<p class="electricity-error">${escapeHtml(text)}</p>`).join("")}
   `;
   node.classList.remove("hidden");

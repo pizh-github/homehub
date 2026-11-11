@@ -2026,7 +2026,16 @@ body.presentation-view-active .quick-agent {
 .electricity-tiered-row input { height: 34px; padding: 0 8px; border-radius: 9px; font-size: 12px; }
 .electricity-tiered-unlimited { color: var(--muted); font-size: 12px; text-align: center; }
 @media (max-width: 640px) {
+  .electricity-summary .tile-head {
+    display: grid; grid-template-columns: 1fr; gap: 10px; align-items: start;
+  }
+  .electricity-head-actions { justify-content: flex-start; gap: 8px 10px; }
+  .electricity-account-select { flex: 1 1 100%; width: 100%; max-width: 100%; }
+  .electricity-updated { flex: 1 1 auto; }
   .electricity-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .electricity-kpi { padding: 11px 12px; }
+  .electricity-kpi > strong { font-size: 22px; }
+  .electricity-kpi-cost { font-size: 11px; }
   .electricity-settings-form { grid-template-columns: 1fr; }
   .electricity-pricing { grid-column: 1; }
   .electricity-pricing-grid { grid-template-columns: 1fr; }

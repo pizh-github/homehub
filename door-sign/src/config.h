@@ -41,7 +41,7 @@
 #define BUTTON_PIN 5
 
 // 低于这个电量：屏幕四周画一圈红色边框
-#define BATTERY_LOW_PERCENT 20
+#define BATTERY_LOW_PERCENT 15
 
 // 低于这个电量：跳过 OTA，避免升级中途掉电
 #define OTA_MIN_BATTERY_PERCENT 30
