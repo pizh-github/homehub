@@ -1,0 +1,12 @@
+This sidecar vendors the 网上国网 App request protocol from:
+
+  https://github.com/stevenjoezhang/hass-state-grid
+  MIT License, Copyright (c) the hass-state-grid contributors
+
+The vendored files live in ./protocol. See ./protocol/LICENSE for the full
+license text. The sidecar server code and its HTTP interface are part of
+HomeHub and follow HomeHub's PolyForm Noncommercial 1.0.0 license.
+
+This project is unofficial and is not affiliated with or endorsed by
+国家电网有限公司. It uses a non-public interface that may change or break at
+any time. Do not use it for billing or any legally binding purpose.

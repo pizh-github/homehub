@@ -16,13 +16,13 @@ function scrubSensitiveAuthQuery() {
 }
 
 scrubSensitiveAuthQuery();
-const state = { user: null, household: null, householdInvite: null, pendingInviteCode: new URL(window.location.href).searchParams.get("invite") || "", foods: [], activities: [], activitiesHasMore: false, devices: [], users: [], tokens: [], conversations: [], aiSettings: null, systemAiSettings: null, activeConversationId: null, agentConfigured: false, agentMode: "unconfigured", agentQuota: null, voiceConfigured: null, canManageUsers: false, isSuperAdmin: false, registrationInvites: [], today: "", editingId: null, view: "overview", foodList: { filter: "all", location: "", query: "", sort: "urgency", managing: false, expandedId: null, selectedIds: new Set() } };
+const state = { user: null, household: null, householdInvite: null, pendingInviteCode: new URL(window.location.href).searchParams.get("invite") || "", foods: [], activities: [], activitiesHasMore: false, devices: [], users: [], tokens: [], conversations: [], aiSettings: null, systemAiSettings: null, activeConversationId: null, agentConfigured: false, agentMode: "unconfigured", agentQuota: null, voiceConfigured: null, canManageUsers: false, isSuperAdmin: false, registrationInvites: [], today: "", editingId: null, view: "overview", foodList: { filter: "all", location: "", query: "", sort: "urgency", managing: false, expandedId: null, selectedIds: new Set() }, electricity: null, electricityAccountId: null, electricityLoginId: null, electricityBusy: false };
 const QUICK_CONVERSATION_REUSE_MS = 60 * 60 * 1000;
 const MAX_VOICE_RECORDING_MS = 60 * 1000;
 const VOICE_LONG_PRESS_MS = 280;
 const VOICE_CANCEL_DISTANCE_PX = 72;
 const DISPLAY_REFRESH_MS = 30 * 1000;
-const views = new Set(["overview", "activities", "foods", "devices", "display", "agent", "users", "fitness"]);
+const views = new Set(["overview", "activities", "foods", "devices", "display", "agent", "users", "fitness", "door-sign"]);
 const loginPanel = $("#loginPanel");
 const workspace = $("#workspace");
 const message = $("#message");
@@ -259,7 +259,8 @@ function confirmDialog({
 }
 
 function setView(view, options = {}) {
-  const target = views.has(view) ? view : "overview";
+  const requested = views.has(view) ? view : "overview";
+  const target = requested === "door-sign" && !state.isSuperAdmin ? "overview" : requested;
   const previousView = state.view;
   state.view = target;
   document.body.classList.toggle("agent-view-active", target === "agent");
@@ -285,7 +286,9 @@ function setView(view, options = {}) {
   else if (previousView === "display") stopPresentation();
   if (target === "agent") loadAgent().catch((error) => toast(error.message));
   if (target === "fitness") window.FitnessUI?.refresh().catch((error) => toast(error.message));
+  if (target === "door-sign") window.DoorSignUI?.refresh().catch((error) => toast(error.message));
   if (target === "overview" || target === "activities") loadActivities().catch((error) => toast(error.message));
+  if (target === "overview" || target === "users") loadElectricity().catch(() => {});
   if (options.scroll !== false) window.scrollTo({ top: 0, behavior: target === "display" ? "auto" : "smooth" });
 }
 
@@ -612,7 +615,7 @@ async function enterWorkspace(user) {
   $("#accountName").textContent = displayName(user);
   $("#welcomeUser").textContent = displayName(user);
   await loadHousehold();
-  await Promise.all([loadFoods(), loadActivities(), loadDevices(), loadUsers(), loadTokens(), loadAiSettings(), loadVoiceSettings(), loadConversations()]);
+  await Promise.all([loadFoods(), loadActivities(), loadDevices(), loadUsers(), loadTokens(), loadAiSettings(), loadVoiceSettings(), loadConversations(), loadElectricity()]);
   const initialView = location.hash.slice(1);
   setView(initialView || "overview", { updateHash: false, scroll: false });
   await handlePendingHouseholdInvite();
@@ -687,7 +690,9 @@ const ACTIVITY_GLYPHS = {
   household_member_joined: "人",
   household_member_removed: "×",
   household_member_left: "←",
-  device_paired: "▣"
+  device_paired: "▣",
+  electricity_settings_updated: "电",
+  electricity_settings_cleared: "×"
 };
 
 function activityActor(activity) {
@@ -1358,6 +1363,9 @@ async function loadUsers() {
   state.users = result.users;
   state.canManageUsers = result.canManageUsers;
   state.isSuperAdmin = Boolean(result.isSuperAdmin);
+  const navDoorSign = $("#navDoorSign");
+  if (navDoorSign) navDoorSign.classList.toggle("hidden", !state.isSuperAdmin);
+  if (!state.isSuperAdmin && state.view === "door-sign") setView("overview");
   $("#userLayout").classList.toggle("is-admin", result.canManageUsers);
   $("#userCount").classList.toggle("hidden", !result.canManageUsers);
   $("#registeredUsersCard").classList.toggle("hidden", !result.canManageUsers);
@@ -1371,6 +1379,201 @@ async function loadUsers() {
     ? result.users.map(renderUser).join("")
     : `<p class="muted">暂无用户。</p>`;
   await loadRegistrationInvites();
+}
+
+function formatElectricityNumber(value, digits = 1) {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  const text = number.toFixed(digits);
+  return digits === 1 ? text.replace(/\.0$/, "") : text;
+}
+
+function electricityStatusLabel(electricity) {
+  switch (electricity?.status) {
+    case "ok": return electricity.fetchedAt ? `更新于 ${formatTime(electricity.fetchedAt)}` : "已更新";
+    case "sms_required": return "待短信验证";
+    case "challenge": return "待安全校验";
+    case "auth_error": return "登录已失效";
+    case "error": return "更新失败";
+    case "idle": return "等待首次更新";
+    default: return "未配置";
+  }
+}
+
+function electricityMonthDay(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[2]}-${match[3]}` : String(value || "");
+}
+
+function electricityKpi(label, value, unit, hint) {
+  const digits = unit === "元" ? 2 : 1;
+  return `<div class="electricity-kpi"><span>${escapeHtml(label)}</span><strong>${escapeHtml(formatElectricityNumber(value, digits))}<small>${escapeHtml(unit)}</small></strong><small>${escapeHtml(hint || "")}</small></div>`;
+}
+
+async function loadElectricity() {
+  if (state.electricityBusy) return;
+  try {
+    const result = await api("/api/electricity");
+    state.electricity = result;
+    const accounts = result.data?.accounts || [];
+    if (!accounts.some((account) => account.id === state.electricityAccountId)) {
+      state.electricityAccountId = accounts[0]?.id || null;
+    }
+  } catch (error) {
+    state.electricity = { configured: false, canManage: false, status: "error", data: null, error: error.message };
+  }
+  renderElectricityOverview();
+  renderElectricitySettings();
+}
+
+function renderElectricityOverview() {
+  const node = $("#electricitySummary");
+  if (!node) return;
+  const electricity = state.electricity;
+  const accounts = electricity?.data?.accounts || [];
+  if (!electricity?.configured || !accounts.length) {
+    node.classList.add("hidden");
+    node.innerHTML = "";
+    return;
+  }
+  const account = accounts.find((item) => item.id === state.electricityAccountId) || accounts[0];
+  state.electricityAccountId = account.id;
+  const settings = electricity.settings || {};
+  const accountSelect = accounts.length > 1
+    ? `<select class="electricity-account-select" data-electricity-account aria-label="选择用电户号">${accounts.map((item) => `<option value="${escapeHtml(item.id)}"${item.id === account.id ? " selected" : ""}>${escapeHtml(item.name || "用电户号")} ${escapeHtml(item.numberSuffix || "")}</option>`).join("")}</select>`
+    : "";
+  const daily = Array.isArray(account.daily) ? account.daily.slice(-30) : [];
+  const maxUsage = daily.reduce((max, item) => Math.max(max, Number(item.usage) || 0), 0);
+  const bars = daily.map((item) => {
+    const usage = Number(item.usage);
+    const valid = Number.isFinite(usage) && usage > 0;
+    const height = valid ? Math.max(4, Math.round((usage / Math.max(1, maxUsage)) * 100)) : 2;
+    const label = `${item.day}${Number.isFinite(usage) ? ` · ${usage} 度` : " · 无数据"}`;
+    return `<span class="electricity-bar${valid ? "" : " empty"}" style="height:${height}%" title="${escapeHtml(label)}"></span>`;
+  }).join("");
+  const balanceValue = account.balance ?? account.amountDue;
+  const balanceLabel = account.balance !== null && account.balance !== undefined
+    ? "账户余额"
+    : account.amountDue !== null && account.amountDue !== undefined ? "应交金额" : "账户余额";
+  const balanceHint = account.accountType === "prepaid"
+    ? "预付费账户"
+    : account.accountType === "postpaid" ? "后付费账户" : "以官方账单为准";
+  const monthBill = account.latestMonth;
+  const alerts = [];
+  if (electricity.status === "sms_required") alerts.push("国家电网要求新设备短信验证，请到用户页完成验证。");
+  if (electricity.status === "challenge") alerts.push("国家电网要求安全校验，请先在官方 App 完成登录验证。");
+  if (electricity.status === "error" || electricity.status === "auth_error") alerts.push(electricity.error || "取数失败，请稍后刷新。");
+  node.innerHTML = `
+    <div class="tile-head">
+      <div><p class="eyebrow">家庭用电</p><h2>网上国网</h2></div>
+      <div class="electricity-head-actions">
+        ${accountSelect}
+        <span class="electricity-updated">${escapeHtml(electricityStatusLabel(electricity))}</span>
+        <button class="link" type="button" data-electricity-refresh>刷新</button>
+        <button class="link" type="button" data-view-target="users" data-electricity-section="settings">配置</button>
+      </div>
+    </div>
+    <div class="electricity-kpis">
+      ${electricityKpi("昨日用电", account.latestUsage, "度", account.latestDate ? electricityMonthDay(account.latestDate) : "等待上游发布")}
+      ${electricityKpi("本月用电", account.currentMonthUsage, "度", monthBill ? `上月 ${formatElectricityNumber(monthBill.usage)} 度` : "按日累计")}
+      ${electricityKpi("本年用电", account.currentYearUsage, "度", account.currentYearCharge !== null && account.currentYearCharge !== undefined ? `本年电费 ¥${formatElectricityNumber(account.currentYearCharge, 2)}` : "本年累计")}
+      ${electricityKpi(balanceLabel, balanceValue, "元", balanceHint)}
+    </div>
+    <div class="electricity-chart">
+      <div class="electricity-chart-head"><span>近 30 天日用电${account.name ? ` · ${escapeHtml(account.name)}` : ""}</span><span>${daily.length ? `最高 ${formatElectricityNumber(maxUsage)} 度` : "暂无数据"}</span></div>
+      ${daily.length ? `<div class="electricity-bars">${bars}</div>` : `<p class="electricity-empty">暂无可用的日用电数据。</p>`}
+    </div>
+    ${settings.phoneHint ? `<p class="electricity-empty">账号 ${escapeHtml(settings.phoneHint)}${account.address ? ` · ${escapeHtml(account.address)}` : ""}</p>` : ""}
+    ${alerts.map((text) => `<p class="electricity-error">${escapeHtml(text)}</p>`).join("")}
+  `;
+  node.classList.remove("hidden");
+}
+
+function renderElectricitySettings() {
+  const card = $("#electricitySettingsCard");
+  if (!card) return;
+  const electricity = state.electricity;
+  const settings = electricity?.settings || null;
+  const canManage = Boolean(electricity?.canManage);
+  const form = $("#electricitySettingsForm");
+  const verifyForm = $("#electricityVerifyForm");
+  const errorNode = $("#electricitySettingsError");
+  const stateNode = $("#electricitySettingsState");
+  const formFocused = form.contains(document.activeElement);
+  card.classList.remove("hidden");
+  form.querySelectorAll("input, select, button").forEach((element) => {
+    element.disabled = !canManage;
+  });
+  stateNode.className = "muted";
+  if (!settings) {
+    stateNode.textContent = "未配置";
+    $("#electricitySettingsHint").textContent = canManage
+      ? "绑定网上国网账号后，概览页会显示昨日、本月和本年用电量。密码只加密保存在本机。"
+      : "家庭用电由家庭创建者配置；你仍可在概览页查看共享数据。";
+    if (!formFocused) {
+      form.elements.phone.value = "";
+      form.elements.password.value = "";
+      form.elements.months.value = "2";
+    }
+    form.elements.phone.placeholder = "网上国网登录手机号";
+    form.elements.password.placeholder = "首次配置必填";
+    $("#clearElectricitySettings").disabled = true;
+    $("#refreshElectricity").disabled = true;
+    verifyForm.classList.add("hidden");
+    errorNode.classList.add("hidden");
+    return;
+  }
+  stateNode.textContent = electricityStatusLabel(electricity);
+  if (electricity.status === "sms_required") stateNode.className = "electricity-settings-state-sms";
+  $("#electricitySettingsHint").textContent = canManage
+    ? "已绑定账号；密码不会回显。修改手机号或密码后点击“保存并连接”。"
+    : "家庭用电由家庭创建者配置；你仍可在概览页查看共享数据。";
+  if (!formFocused) {
+    form.elements.phone.value = "";
+    form.elements.password.value = "";
+    form.elements.months.value = String(settings.months || 2);
+  }
+  form.elements.phone.placeholder = `已绑定 ${settings.phoneHint}（留空保留）`;
+  form.elements.password.placeholder = "留空保留原密码";
+  $("#clearElectricitySettings").disabled = !canManage;
+  $("#refreshElectricity").disabled = !canManage;
+  const needsVerify = electricity.status === "sms_required";
+  verifyForm.classList.toggle("hidden", !needsVerify || !canManage);
+  if (needsVerify) {
+    $("#electricityVerifyHint").textContent = state.electricityLoginId
+      ? `国家电网已向 ${settings.phoneHint} 发送短信验证码，请输入 6 位验证码。`
+      : `需要短信验证。请重新点击“保存并连接”，把验证码发送到 ${settings.phoneHint}。`;
+  }
+  if (electricity.error && ["error", "auth_error", "challenge"].includes(electricity.status)) {
+    errorNode.textContent = electricity.error;
+    errorNode.classList.remove("hidden");
+  } else {
+    errorNode.classList.add("hidden");
+  }
+}
+
+async function refreshElectricity() {
+  if (state.electricityBusy) return;
+  state.electricityBusy = true;
+  try {
+    const result = await api("/api/electricity/refresh", { method: "POST", body: "{}" });
+    state.electricity = result;
+    state.electricityLoginId = result.loginId || null;
+    const accounts = result.data?.accounts || [];
+    if (!accounts.some((account) => account.id === state.electricityAccountId)) {
+      state.electricityAccountId = accounts[0]?.id || null;
+    }
+    renderElectricityOverview();
+    renderElectricitySettings();
+    toast(result.status === "sms_required"
+      ? "已发送短信验证码，请到用户页完成验证"
+      : result.status === "ok" ? "用电数据已刷新" : (result.error || "刷新失败"));
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    state.electricityBusy = false;
+  }
 }
 
 async function saveDisplayName(event) {
@@ -1943,6 +2146,9 @@ document.addEventListener("click", (event) => {
   if (link.dataset.deviceSection === "preview") {
     window.requestAnimationFrame(() => $("#devicePreviewSection").scrollIntoView({ behavior: "smooth", block: "start" }));
   }
+  if (link.dataset.electricitySection === "settings") {
+    window.requestAnimationFrame(() => $("#electricitySettingsCard").scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
 });
 
 document.addEventListener("fullscreenchange", () => {
@@ -2490,6 +2696,114 @@ $("#clearSystemAiSettings").addEventListener("click", async () => {
   } catch (error) {
     toast(error.message);
   }
+});
+
+$("#electricitySettingsForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.target.querySelector('button[type="submit"]');
+  button.disabled = true;
+  state.electricityBusy = true;
+  try {
+    const data = new FormData(event.target);
+    const result = await api("/api/electricity/settings", {
+      method: "PUT",
+      body: JSON.stringify({
+        phone: data.get("phone"),
+        password: data.get("password"),
+        months: Number(data.get("months"))
+      })
+    });
+    state.electricity = result;
+    state.electricityLoginId = result.loginId || null;
+    const accounts = result.data?.accounts || [];
+    if (!accounts.some((account) => account.id === state.electricityAccountId)) {
+      state.electricityAccountId = accounts[0]?.id || null;
+    }
+    event.target.elements.password.value = "";
+    renderElectricityOverview();
+    renderElectricitySettings();
+    toast(result.status === "sms_required"
+      ? "已保存配置并发送短信验证码"
+      : result.status === "ok" ? "家庭用电已连接" : (result.error || "配置已保存，但取数失败"));
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    state.electricityBusy = false;
+  }
+});
+
+$("#electricityVerifyForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.target.querySelector('button[type="submit"]');
+  const code = event.target.elements.code.value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    toast("请输入 6 位短信验证码");
+    return;
+  }
+  if (!state.electricityLoginId) {
+    toast("请先点击“保存并连接”重新发送验证码");
+    return;
+  }
+  button.disabled = true;
+  state.electricityBusy = true;
+  try {
+    const result = await api("/api/electricity/verify", {
+      method: "POST",
+      body: JSON.stringify({ loginId: state.electricityLoginId, code })
+    });
+    state.electricity = result;
+    state.electricityLoginId = null;
+    const accounts = result.data?.accounts || [];
+    if (!accounts.some((account) => account.id === state.electricityAccountId)) {
+      state.electricityAccountId = accounts[0]?.id || null;
+    }
+    event.target.reset();
+    renderElectricityOverview();
+    renderElectricitySettings();
+    toast(result.status === "ok" ? "验证成功，已更新用电数据" : (result.error || "验证完成"));
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    state.electricityBusy = false;
+  }
+});
+
+$("#refreshElectricity").addEventListener("click", () => refreshElectricity());
+
+$("#clearElectricitySettings").addEventListener("click", async () => {
+  const confirmed = await confirmDialog({
+    title: "移除家庭用电配置？",
+    body: "将删除本机保存的网上国网账号与最近一次用电快照，概览页不再显示用电卡片。不会影响国家电网账号本身。",
+    confirmText: "移除配置",
+    tone: "danger"
+  });
+  if (!confirmed) return;
+  try {
+    await api("/api/electricity/settings", { method: "DELETE" });
+    state.electricity = null;
+    state.electricityLoginId = null;
+    state.electricityAccountId = null;
+    await loadElectricity();
+    toast("已移除家庭用电配置");
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+document.addEventListener("click", (event) => {
+  const refresh = event.target.closest("[data-electricity-refresh]");
+  if (!refresh) return;
+  event.preventDefault();
+  refreshElectricity();
+});
+
+document.addEventListener("change", (event) => {
+  const select = event.target.closest("[data-electricity-account]");
+  if (!select) return;
+  state.electricityAccountId = select.value;
+  renderElectricityOverview();
 });
 
 $("#displayNameForm").addEventListener("submit", saveDisplayName);
@@ -3266,6 +3580,11 @@ if (!voiceSupported()) {
 function escapeHtml(text) {
   return String(text ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
+
+setInterval(() => {
+  if (!state.user || document.visibilityState !== "visible") return;
+  loadElectricity().catch(() => {});
+}, 5 * 60 * 1000);
 
 renderCategoryPicker();
 initialize().catch((error) => toast(error.message));

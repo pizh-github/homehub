@@ -22,7 +22,13 @@ const { createAiSettingsService } = require("./aiSettings");
 const { createAgentService } = require("./agent");
 const { DEFAULT_AGENT_INPUT_QUOTA, createAgentQuotaService, grantHistoricalAgentQuota } = require("./agentQuota");
 const { createMcpHandler } = require("./mcp");
-const { migrateDeviceScheduleFields, migrateFitnessTables, migrateFoodItemFields } = require("./migrations");
+const { createElectricityService } = require("./electricity");
+const {
+  migrateDeviceScheduleFields,
+  migrateElectricityTables,
+  migrateFitnessTables,
+  migrateFoodItemFields
+} = require("./migrations");
 const { resolveScheduleReply, normalizeScheduleSettings, clampCheckIntervalMinutes } = require("./wakeSchedule");
 const { createFitnessService } = require("./fitness");
 const { RegistrationInviteError, createRegistrationInviteService } = require("./registrationInvites");
@@ -30,6 +36,7 @@ const { createUserDeletionService } = require("./userDeletion");
 const { createHouseholdService } = require("./households");
 const { createActivityService } = require("./activities");
 const { renderDashboardHtml, renderFrame } = require("./renderer");
+const { createDoorSignService, MAX_FIRMWARE_BYTES } = require("./doorSign");
 const { MAX_TRANSCRIPTION_REQUEST_CHARS, createTranscriptionService, resolveSystemAsrConfig } = require("./transcription");
 const {
   isAdmin,
@@ -57,10 +64,14 @@ const DEFAULT_CONFIG = {
   adminEmail: "",
   adminPassword: "homehub-demo",
   demoDeviceToken: "local-homehub-device-token",
+  doorSignToken: "change-this-door-sign-token",
   credentialEncryptionKey: "",
   asrApiKey: "",
   asrModel: "fun-asr-flash-2026-06-15",
-  asrBaseUrl: ""
+  asrBaseUrl: "",
+  sgccFetcherUrl: "http://127.0.0.1:8789",
+  sgccFetcherToken: "",
+  electricityRefreshHours: 12
 };
 
 const config = loadConfig();
@@ -70,6 +81,10 @@ const db = new DatabaseSync(databasePath);
 const frameCache = new Map();
 
 initializeDatabase();
+const doorSignService = createDoorSignService({
+  db,
+  dataDir: path.join(ROOT, "data")
+});
 const activityService = createActivityService({ db });
 const householdService = createHouseholdService({ db, hashValue: sha256 });
 householdService.ensureHouseholds();
@@ -91,6 +106,14 @@ const registrationInviteService = createRegistrationInviteService({
 const userDeletionService = createUserDeletionService({ db, superAdminLogin: config.adminLogin });
 const accessTokenService = createAccessTokenService(db);
 const aiSettingsService = createAiSettingsService(db, config.credentialEncryptionKey || config.adminPassword);
+const electricityService = createElectricityService({
+  db,
+  secret: config.credentialEncryptionKey || config.adminPassword,
+  baseUrl: config.sgccFetcherUrl,
+  token: config.sgccFetcherToken,
+  refreshHours: config.electricityRefreshHours
+});
+electricityService.startScheduler();
 const agentQuotaService = createAgentQuotaService(db);
 const systemAsrRuntime = resolveSystemAsrConfig(config);
 const agentService = createAgentService({
@@ -120,7 +143,18 @@ function loadConfig() {
     ...DEFAULT_CONFIG,
     ...custom,
     port: Number(custom.port || process.env.PORT || DEFAULT_CONFIG.port),
-    host: String(process.env.HOST || custom.host || DEFAULT_CONFIG.host)
+    host: String(process.env.HOST || custom.host || DEFAULT_CONFIG.host),
+    sgccFetcherUrl: String(
+      process.env.SGCC_FETCHER_URL || custom.sgccFetcherUrl || DEFAULT_CONFIG.sgccFetcherUrl
+    ),
+    sgccFetcherToken: String(
+      process.env.SGCC_FETCHER_TOKEN || custom.sgccFetcherToken || DEFAULT_CONFIG.sgccFetcherToken
+    ),
+    electricityRefreshHours: Number(
+      process.env.ELECTRICITY_REFRESH_HOURS ||
+        custom.electricityRefreshHours ||
+        DEFAULT_CONFIG.electricityRefreshHours
+    )
   };
 }
 
@@ -308,6 +342,7 @@ function initializeDatabase() {
   migrateFoodItemFields(db);
   migrateFitnessTables(db);
   migrateDeviceScheduleFields(db);
+  migrateElectricityTables(db);
   migrateSystemAiSettings();
   migrateAgentMessagesTable();
   migrateAgentPendingActionsTable();
@@ -700,6 +735,50 @@ function readJson(req, maxChars = 64 * 1024) {
   });
 }
 
+function readRaw(req, maxBytes = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let failed = false;
+    req.on("data", (chunk) => {
+      if (failed) return;
+      size += chunk.length;
+      if (size > maxBytes) {
+        failed = true;
+        const error = new Error("request body too large");
+        error.statusCode = 413;
+        error.code = "body_too_large";
+        reject(error);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (!failed) resolve(Buffer.concat(chunks));
+    });
+    req.on("error", (error) => {
+      if (!failed) reject(error);
+    });
+  });
+}
+
+function doorSignRequestToken(req, url) {
+  const header = bearerToken(req);
+  return header || url.searchParams.get("token") || "";
+}
+
+function doorSignTokenOk(req, url) {
+  return Boolean(config.doorSignToken) && doorSignRequestToken(req, url) === config.doorSignToken;
+}
+
+function requireSuperAdmin(user) {
+  if (userDeletionService.isSuperAdmin(user)) return;
+  const error = new Error("super administrator access required");
+  error.statusCode = 403;
+  error.code = "super_admin_required";
+  throw error;
+}
+
 function sendJson(res, status, body, headers = {}) {
   const value = `${JSON.stringify(body)}\n`;
   res.writeHead(status, {
@@ -1088,9 +1167,81 @@ async function routeApi(req, res, url) {
     return true;
   }
 
+  if (url.pathname === "/api/door-sign/manifest" && req.method === "GET") {
+    if (!doorSignTokenOk(req, url)) {
+      sendJson(res, 403, { error: "invalid door sign token" });
+      return true;
+    }
+    const manifest = doorSignService.getManifest({
+      batteryMv: Number(url.searchParams.get("battery") || 0) || 0,
+      batteryPercent: Number(url.searchParams.get("batteryPct") || -1),
+      rssi: Number(url.searchParams.get("rssi") || 0) || 0,
+      wake: url.searchParams.get("wake") || "",
+      firmwareVersion: Number(url.searchParams.get("version") || 0) || 0
+    }, doorSignRequestToken(req, url));
+    sendJson(res, 200, manifest);
+    return true;
+  }
+
+  if (url.pathname === "/api/door-sign/firmware.bin" && req.method === "GET") {
+    if (!doorSignTokenOk(req, url)) {
+      sendJson(res, 403, { error: "invalid door sign token" });
+      return true;
+    }
+    const firmware = doorSignService.getFirmwareBuffer();
+    sendBuffer(res, 200, firmware.buffer, "application/octet-stream", {
+      "X-Firmware-Version": String(firmware.info.version),
+      "X-Firmware-Sha256": firmware.info.sha256
+    });
+    return true;
+  }
+
+  if (url.pathname === "/api/door-sign/status" && req.method === "GET") {
+    if (!doorSignTokenOk(req, url)) {
+      sendJson(res, 403, { error: "invalid door sign token" });
+      return true;
+    }
+    sendJson(res, 200, doorSignService.getDeviceStatus());
+    return true;
+  }
+
+  if (url.pathname === "/api/door-sign/set" && req.method === "GET") {
+    if (!doorSignTokenOk(req, url)) {
+      sendJson(res, 403, { error: "invalid door sign token" });
+      return true;
+    }
+    const state = url.searchParams.get("state") || "";
+    const result = doorSignService.setState(state, null);
+    sendJson(res, 200, { ok: true, state: result.state, pollMinutes: result.pollMinutes });
+    return true;
+  }
+
   const user = requireUser(req, res);
   if (!user) return true;
   const householdId = householdService.householdIdForUser(user.id);
+
+  if (url.pathname === "/api/door-sign" && req.method === "GET") {
+    requireSuperAdmin(user);
+    sendJson(res, 200, { ...doorSignService.getAdminView(), token: config.doorSignToken });
+    return true;
+  }
+
+  if (url.pathname === "/api/door-sign" && req.method === "PUT") {
+    requireSuperAdmin(user);
+    const body = await readJson(req);
+    if (body.state !== undefined) doorSignService.setState(body.state, user.id);
+    if (body.pollMinutes !== undefined) doorSignService.setPollMinutes(body.pollMinutes);
+    sendJson(res, 200, { ...doorSignService.getAdminView(), token: config.doorSignToken });
+    return true;
+  }
+
+  if (url.pathname === "/api/door-sign/firmware" && req.method === "POST") {
+    requireSuperAdmin(user);
+    const body = await readRaw(req, MAX_FIRMWARE_BYTES);
+    const firmware = doorSignService.saveFirmware(body, url.searchParams.get("version"));
+    sendJson(res, 200, { ok: true, firmware });
+    return true;
+  }
 
   if (req.method === "GET" && url.pathname === "/api/users") {
     const superAdminId = userDeletionService.superAdminId();
@@ -1266,6 +1417,59 @@ async function routeApi(req, res, url) {
       limit: url.searchParams.get("limit") || 50,
       beforeId: url.searchParams.get("beforeId")
     }));
+    return true;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/electricity") {
+    const membership = householdService.membershipFor(user.id);
+    sendJson(res, 200, {
+      ...electricityService.stateFor(householdId),
+      canManage: membership.role === "owner"
+    });
+    return true;
+  }
+
+  if (req.method === "PUT" && url.pathname === "/api/electricity/settings") {
+    householdService.requireOwner(user.id);
+    const body = await readJson(req);
+    const saved = await electricityService.saveSettings(householdId, user.id, body);
+    const result = await electricityService.refresh(householdId);
+    activityService.record({
+      householdId,
+      actorUserId: user.id,
+      type: "electricity_settings_updated",
+      title: "更新了家庭用电配置",
+      detail: saved.settings?.phoneHint || ""
+    });
+    sendJson(res, 200, { ...result, canManage: true, saved: true });
+    return true;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/electricity/verify") {
+    householdService.requireOwner(user.id);
+    const body = await readJson(req);
+    const result = await electricityService.verify(householdId, user.id, body);
+    sendJson(res, 200, { ...result, canManage: true });
+    return true;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/electricity/refresh") {
+    householdService.requireOwner(user.id);
+    const result = await electricityService.refresh(householdId);
+    sendJson(res, 200, { ...result, canManage: true });
+    return true;
+  }
+
+  if (req.method === "DELETE" && url.pathname === "/api/electricity/settings") {
+    householdService.requireOwner(user.id);
+    await electricityService.clearSettings(householdId);
+    activityService.record({
+      householdId,
+      actorUserId: user.id,
+      type: "electricity_settings_cleared",
+      title: "移除了家庭用电配置"
+    });
+    sendJson(res, 200, { ok: true });
     return true;
   }
 
@@ -1553,6 +1757,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/fitness.js") {
       servePublic(res, "fitness.js", "text/javascript; charset=utf-8");
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/door-sign.js") {
+      servePublic(res, "door-sign.js", "text/javascript; charset=utf-8");
       return;
     }
     if (req.method === "GET" && url.pathname === "/markdown.js") {

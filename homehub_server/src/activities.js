@@ -9,6 +9,8 @@ const ACTIVITY_TYPES = new Set([
   "household_member_removed",
   "household_member_left",
   "device_paired",
+  "electricity_settings_updated",
+  "electricity_settings_cleared",
   "user_deleted"
 ]);
 

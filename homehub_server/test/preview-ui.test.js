@@ -10,7 +10,7 @@ const publicDir = path.resolve(__dirname, "..", "public");
 test("display preview panel selector lists the 7.5-inch tri-color panel", () => {
   const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
 
-  assert.match(html, /<option value="gdey075z08">GDEY075Z08 7\.5 寸三色<\/option>/);
+  assert.match(html, /<option value="gdey075z08"[^>]*>GDEY075Z08 7\.5 寸三色/);
   assert.doesNotMatch(html, /30 分钟|设备常规定时检查/);
 });
 

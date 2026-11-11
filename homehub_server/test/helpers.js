@@ -1,7 +1,7 @@
 "use strict";
 
 const { DatabaseSync } = require("node:sqlite");
-const { migrateFitnessTables } = require("../src/migrations");
+const { migrateElectricityTables, migrateFitnessTables } = require("../src/migrations");
 
 function createTestDatabase() {
   const db = new DatabaseSync(":memory:");
@@ -103,6 +103,7 @@ function createTestDatabase() {
     );
   `);
   migrateFitnessTables(db);
+  migrateElectricityTables(db);
   db.prepare("INSERT INTO users (id, login, email, display_name, role) VALUES (?, ?, ?, ?, ?)").run(1, "one", "one@example.com", "One", "member");
   db.prepare("INSERT INTO users (id, login, email, display_name, role) VALUES (?, ?, ?, ?, ?)").run(2, "two", "two@example.com", "Two", "member");
   db.prepare("INSERT INTO households VALUES (?, ?, ?, ?)").run(1, "One的家庭", "2026-01-01", "2026-01-01");

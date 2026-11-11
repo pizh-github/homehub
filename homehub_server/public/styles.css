@@ -1094,6 +1094,7 @@ body.voice-recording-open { overflow: hidden; }
   grid-template-columns: minmax(320px, .8fr) minmax(460px, 1.2fr);
   grid-template-areas:
     "account household"
+    "electricity electricity"
     "personal personal"
     "token token";
 }
@@ -1101,11 +1102,13 @@ body.voice-recording-open { overflow: hidden; }
   grid-template-areas:
     "account household"
     "users users"
+    "electricity electricity"
     "system personal"
     "token token";
 }
 .user-layout > .account-card { grid-area: account; }
 .user-layout > .household-card { grid-area: household; }
+.user-layout > .electricity-settings-card { grid-area: electricity; }
 .user-layout > .collection { grid-area: users; }
 .user-layout > .system-ai-settings-card { grid-area: system; }
 .user-layout > .personal-ai-settings-card { grid-area: personal; }
@@ -1211,10 +1214,10 @@ body.voice-recording-open { overflow: hidden; }
 @media (max-width: 960px) {
   .user-layout {
     grid-template-columns: 1fr;
-    grid-template-areas: "account" "household" "personal" "token";
+    grid-template-areas: "account" "household" "electricity" "personal" "token";
   }
   .user-layout.is-admin {
-    grid-template-areas: "account" "household" "users" "system" "personal" "token";
+    grid-template-areas: "account" "household" "users" "electricity" "system" "personal" "token";
   }
   .agent-layout { grid-template-columns: 1fr; min-height: 0; }
   .conversation-panel { max-height: 230px; overflow-y: auto; }
@@ -1949,3 +1952,77 @@ body.presentation-view-active .quick-agent {
 }
 .display-name-form { display: grid; gap: 10px; margin-top: 14px; }
 .display-name-form .quiet { justify-self: start; }
+
+/* 家庭用电（网上国网） */
+.electricity-summary {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 16px;
+  padding: 20px 24px;
+}
+.electricity-summary .tile-head { align-items: center; margin-bottom: 0; }
+.electricity-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.electricity-updated { color: var(--muted); font-size: 12px; }
+.electricity-account-select {
+  height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px;
+  color: var(--ink); background: var(--surface); font-size: 12px;
+}
+.electricity-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.electricity-kpi {
+  display: grid; gap: 4px; min-width: 0; padding: 13px 15px;
+  border-radius: 14px; background: #f8faf7;
+}
+.electricity-kpi > span { color: var(--muted); font-size: 12px; font-weight: 650; }
+.electricity-kpi > strong { font-size: 26px; line-height: 1.1; overflow-wrap: anywhere; }
+.electricity-kpi > strong small { margin-left: 3px; color: var(--muted); font-size: 13px; font-weight: 650; }
+.electricity-kpi > small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.electricity-chart { display: grid; gap: 8px; }
+.electricity-chart-head { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; }
+.electricity-bars {
+  display: flex; align-items: flex-end; gap: 3px; height: 74px;
+  padding: 4px 0; border-bottom: 1px solid var(--line);
+}
+.electricity-bar { flex: 1; min-width: 2px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #5ab982, #1b6f4b); }
+.electricity-bar.empty { background: #e8ede8; }
+.electricity-empty, .electricity-error { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.electricity-error { color: var(--red); }
+.electricity-settings-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+.electricity-settings-actions {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px;
+}
+.electricity-verify-form { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.electricity-verify-row { display: flex; gap: 10px; margin-top: 8px; }
+.electricity-verify-row input { flex: 1; min-width: 0; }
+.electricity-settings-error { margin: 12px 0 0; color: var(--red); font-size: 13px; line-height: 1.55; }
+.electricity-settings-state-sms { color: var(--yellow); font-weight: 700; }
+@media (max-width: 640px) {
+  .electricity-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .electricity-settings-form { grid-template-columns: 1fr; }
+  .electricity-summary { padding: 18px; }
+}
+
+/* Door sign */
+.door-sign-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.door-sign-states-card { grid-row: span 2; }
+.door-sign-states { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.door-sign-state {
+  border: 2px solid var(--line); border-radius: 16px; background: #fff; padding: 8px;
+  display: flex; flex-direction: column; gap: 6px; align-items: center;
+  font-weight: 700; color: var(--ink);
+}
+.door-sign-state-label { font-size: 18px; padding: 24px 8px 4px; }
+.door-sign-state-id { color: var(--muted); font-size: 12px; padding-bottom: 20px; }
+.door-sign-state.active { border-color: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+.door-sign-poll-form, .door-sign-firmware-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-top: 16px; }
+.door-sign-poll-form label, .door-sign-firmware-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 700; }
+.door-sign-poll-form input, .door-sign-firmware-form input { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; color: var(--ink); }
+.door-sign-info { display: flex; flex-direction: column; gap: 8px; }
+.door-sign-info-row { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed var(--line); padding-bottom: 8px; font-size: 14px; }
+.door-sign-info-row span { color: var(--muted); }
+.door-sign-info-row.is-low strong { color: var(--red); }
+.door-sign-token-row { display: flex; align-items: center; gap: 8px; margin-top: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.door-sign-token-row code { background: var(--green-soft); color: var(--green); padding: 4px 8px; border-radius: 8px; word-break: break-all; }
+@media (max-width: 900px) {
+  .door-sign-layout { grid-template-columns: 1fr; }
+  .door-sign-states-card { grid-row: auto; }
+}

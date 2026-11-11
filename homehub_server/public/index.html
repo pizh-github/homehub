@@ -36,6 +36,10 @@
         <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h2v4H2v-4Zm3-3h2v10H5V7Zm14 0h2v10h-2V7Zm3 3h2v4h-2v-4ZM7 11h10v2H7v-2Z"/></svg>
         <span>健身</span>
       </button>
+      <button type="button" data-view-target="door-sign" id="navDoorSign" class="hidden">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a1 1 0 0 1 1 1v16l-3-2-3 2-3-2-3 2-3-2V4a1 1 0 0 1 1-1Zm3 4v2h8V7H8Zm0 4v2h8v-2H8Z"/></svg>
+        <span>门牌</span>
+      </button>
       <button type="button" data-view-target="agent">
         <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-7l-4 3v-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 5v2h2V9H7Zm4 0v2h2V9h-2Zm4 0v2h2V9h-2Z"/></svg>
         <span>助手</span>
@@ -111,6 +115,7 @@
             </div>
             <div id="overviewFoods" class="priority-list"></div>
           </article>
+          <article id="electricitySummary" class="tile electricity-summary hidden" aria-live="polite"></article>
           <article class="tile activity-summary">
             <div class="tile-head">
               <div class="activity-heading">
@@ -369,6 +374,38 @@
               <button id="copyHouseholdInvite" class="quiet" type="button">复制邀请链接</button>
             </div>
           </section>
+          <section id="electricitySettingsCard" class="panel electricity-settings-card hidden">
+            <div class="section-head"><h2>家庭用电</h2><span id="electricitySettingsState" class="muted">未配置</span></div>
+            <p id="electricitySettingsHint" class="muted">绑定网上国网账号后，概览页会显示昨日、本月和本年用电量。密码只加密保存在本机。</p>
+            <form id="electricitySettingsForm" class="electricity-settings-form" autocomplete="off">
+              <label>手机号
+                <input name="phone" type="tel" inputmode="numeric" maxlength="11" placeholder="网上国网登录手机号">
+              </label>
+              <label>密码
+                <input name="password" type="password" autocomplete="new-password" placeholder="首次配置必填；留空则保留原密码">
+              </label>
+              <label>查询月份
+                <select name="months">
+                  <option value="1">最近 1 个月</option>
+                  <option value="2" selected>最近 2 个月</option>
+                  <option value="3">最近 3 个月</option>
+                </select>
+              </label>
+              <div class="electricity-settings-actions">
+                <button id="clearElectricitySettings" class="quiet" type="button" disabled>移除配置</button>
+                <button id="refreshElectricity" class="quiet" type="button">立即刷新</button>
+                <button class="primary" type="submit">保存并连接</button>
+              </div>
+            </form>
+            <form id="electricityVerifyForm" class="electricity-verify-form hidden" autocomplete="off">
+              <p id="electricityVerifyHint" class="muted"></p>
+              <div class="electricity-verify-row">
+                <input name="code" inputmode="numeric" maxlength="6" pattern="\d{6}" placeholder="6 位短信验证码" required>
+                <button class="primary" type="submit">提交验证</button>
+              </div>
+            </form>
+            <p id="electricitySettingsError" class="electricity-settings-error hidden"></p>
+          </section>
           <section id="systemAiSettingsCard" class="panel ai-settings-card system-ai-settings-card hidden">
             <div class="section-head"><h2>系统 Agent</h2><span id="systemAiSettingsState" class="muted">未配置</span></div>
             <p id="systemAiSettingsHint" class="muted">由管理员统一配置，供未设置个人 API Key 的用户使用。</p>
@@ -528,6 +565,48 @@ bearer_token_env_var = "HOMEHUB_MCP_TOKEN"</pre>
               </label>
               <button class="primary" type="submit">保存设置</button>
             </form>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" data-view-panel="door-sign" aria-label="门牌">
+        <div class="page-title">
+          <div><p class="eyebrow">电子纸门牌</p><h1>门牌</h1></div>
+          <span id="doorSignStatePill" class="pill"></span>
+        </div>
+        <div class="door-sign-layout">
+          <section class="panel door-sign-states-card">
+            <div class="section-head"><h2>状态</h2><span class="muted">点击切换；门牌下次唤醒生效</span></div>
+            <div id="doorSignStates" class="door-sign-states"></div>
+            <form id="doorSignPollForm" class="door-sign-poll-form">
+              <label>轮询间隔（分钟）
+                <input id="doorSignPollMinutes" name="pollMinutes" type="number" min="1" max="1440" step="1" required>
+              </label>
+              <button class="primary" type="submit">保存间隔</button>
+            </form>
+          </section>
+          <section class="panel door-sign-info-card">
+            <div class="section-head"><h2>设备状态</h2><span id="doorSignSeen" class="muted"></span></div>
+            <div id="doorSignInfo" class="door-sign-info"></div>
+            <div class="door-sign-token-row">
+              <span>设备令牌</span>
+              <code id="doorSignToken"></code>
+              <button id="doorSignTokenCopy" class="quiet" type="button">复制</button>
+            </div>
+          </section>
+          <section class="panel door-sign-firmware-card">
+            <div class="section-head"><h2>固件 OTA</h2><span id="doorSignFirmware" class="muted"></span></div>
+            <p class="muted">上传 PlatformIO 生成的 firmware.bin，并填写版本号（整数）。门牌每次唤醒都会检查新版本。</p>
+            <form id="doorSignFirmwareForm" class="door-sign-firmware-form">
+              <label>版本号
+                <input name="version" type="number" min="1" step="1" required>
+              </label>
+              <label>固件文件
+                <input name="firmware" type="file" accept=".bin,application/octet-stream" required>
+              </label>
+              <button class="primary" type="submit">上传固件</button>
+            </form>
+            <p id="doorSignFirmwareStatus" class="muted"></p>
           </section>
         </div>
       </section>
@@ -887,5 +966,6 @@ bearer_token_env_var = "HOMEHUB_MCP_TOKEN"</pre>
   <script src="/markdown.js?v=20260711-3"></script>
   <script src="/app.js?v=20260720-8"></script>
   <script src="/fitness.js?v=20260720-3"></script>
+  <script src="/door-sign.js?v=20261112-1"></script>
 </body>
 </html>

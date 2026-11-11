@@ -120,4 +120,34 @@ function migrateDeviceScheduleFields(db) {
   }
 }
 
-module.exports = { migrateDeviceScheduleFields, migrateFitnessTables, migrateFoodItemFields };
+function migrateElectricityTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS household_electricity_settings (
+      household_id INTEGER PRIMARY KEY REFERENCES households(id) ON DELETE CASCADE,
+      updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      phone_encrypted TEXT NOT NULL,
+      phone_hint TEXT NOT NULL DEFAULT '',
+      password_encrypted TEXT NOT NULL,
+      months INTEGER NOT NULL DEFAULT 2 CHECK (months >= 1 AND months <= 3),
+      enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+      needs_sms INTEGER NOT NULL DEFAULT 0 CHECK (needs_sms IN (0, 1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS household_electricity_snapshots (
+      household_id INTEGER PRIMARY KEY REFERENCES households(id) ON DELETE CASCADE,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      fetched_at TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'idle',
+      error TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
+
+module.exports = {
+  migrateDeviceScheduleFields,
+  migrateElectricityTables,
+  migrateFitnessTables,
+  migrateFoodItemFields
+};
