@@ -24,6 +24,11 @@ services:
       - HOST=0.0.0.0
       - PORT=8788
       - TZ=Asia/Shanghai
+      - SGCC_FETCHER_URL=http://sgcc-fetcher:8789
+      - SGCC_FETCHER_TOKEN=${SGCC_FETCHER_TOKEN:-homehub-sgcc-local}
+      - ELECTRICITY_REFRESH_HOURS=12
+    depends_on:
+      - sgcc-fetcher
     volumes:
       - .:/app
       - homehub_node_modules:/app/node_modules
@@ -32,6 +37,19 @@ services:
     command: >
       sh -c "test -d node_modules/.bin || npm ci;
              exec node --no-warnings=ExperimentalWarning src/server.js"
+
+  sgcc-fetcher:
+    build: ./sgcc_fetcher
+    container_name: homehub-sgcc-fetcher
+    restart: unless-stopped
+    environment:
+      - SGCC_FETCHER_TOKEN=${SGCC_FETCHER_TOKEN:-homehub-sgcc-local}
+      - SGCC_STATE_DIR=/data
+      - TZ=Asia/Shanghai
+    volumes:
+      - ./data/sgcc:/data
+    expose:
+      - "8789"
 
 volumes:
   homehub_node_modules:

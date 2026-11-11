@@ -3,3 +3,6 @@ data/
 node_modules/
 *.log
 
+__pycache__/
+*.pyc
+sgcc_fetcher/data/

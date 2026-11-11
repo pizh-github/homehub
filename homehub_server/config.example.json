@@ -8,8 +8,12 @@
   "adminEmail": "",
   "adminPassword": "change-this-password",
   "demoDeviceToken": "change-this-device-token",
+  "doorSignToken": "change-this-door-sign-token",
   "credentialEncryptionKey": "replace-with-a-long-random-secret",
   "asrApiKey": "",
   "asrModel": "fun-asr-flash-2026-06-15",
-  "asrBaseUrl": "https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api/v1"
+  "asrBaseUrl": "https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api/v1",
+  "sgccFetcherUrl": "http://127.0.0.1:8789",
+  "sgccFetcherToken": "",
+  "electricityRefreshHours": 12
 }

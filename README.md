@@ -4,6 +4,7 @@
 
 - **家庭物品**：有效期管理、到期提醒、地点复用、搜索筛选、墨水屏画面
 - **健身训练**：训练项目维护、按权重随机抽取每日训练、组打卡、有氧记录、日历预约、历史统计
+- **家庭用电**：概览页展示网上国网的昨日/本月/本年用电量、余额和近 30 天趋势，账号在用户页配置
 - **账号与家庭**：邀请码注册、家庭共享、成员管理、超级管理员、账号删除与昵称
 - **AI 助手 / MCP**：内置文字助手管理物品与健身，也可通过 MCP 令牌接入 Codex 等外部 Agent
 
@@ -18,6 +19,7 @@
 - [config.json 配置说明](#configjson-配置说明)
 - [账号与权限](#账号与权限)
 - [健身板块](#健身板块)
+- [家庭用电（网上国网）](#家庭用电网上国网)
 - [AI 助手与 MCP](#ai-助手与-mcp)
 - [接口清单](#接口清单)
 - [验证与测试](#验证与测试)
@@ -68,6 +70,7 @@
 | 板块 | 说明 |
 |---|---|
 | 健身板块 | **全新**：训练项目 CRUD、每日权重抽取、无氧组打卡、有氧打卡（时间/距离/坡度/心率/备注）、结束与撤回、日历预约、历史、提醒 |
+| 家庭用电 | **全新**：`sgcc_fetcher` sidecar 走网上国网 App 接口取数；概览页显示用电 KPI 与近 30 天柱状图；用户页配置手机号/密码/短信验证 |
 | 注册方式 | 从「邮箱开放注册」改为**用户名 + 邀请码**注册，支持成员/管理员两种邀请码；空库时首个注册者免邀请码并自动成为管理员 |
 | 账号管理 | **新增**：管理员删除账号（需输入自己密码）、超管删除管理员（连带其家庭成员与内容）、显示名自助修改、超管标识 |
 | 超级管理员 | 由 `config.json` 的 `adminLogin` 动态界定，可删除其他管理员 |
@@ -117,6 +120,7 @@ npm test         # node --test，全部单元/集成测试
 ├── data/                         ← 数据库，运行时自动创建
 │   └── homehub.sqlite
 ├── src/  public/  assets/
+├── sgcc_fetcher/                 ← 网上国网取数 sidecar（Python）
 └── test/ docs/
 ```
 
@@ -149,6 +153,8 @@ XianZhi Tie listening on http://0.0.0.0:8788
 Database: /app/data/homehub.sqlite
 ```
 
+用电取数 sidecar 会作为 `sgcc-fetcher` 服务一起启动，状态目录为 `data/sgcc/`，不对外映射端口。若要更换共享令牌，在 `.env` 或 compose 中设置 `SGCC_FETCHER_TOKEN`（HomeHub 与 sidecar 必须一致）。
+
 浏览器打开 `http://<NAS 内网 IP>:8788`，用 `adminLogin` / `adminPassword` 登录。
 
 ### 4. 镜像构建的常见网络问题
@@ -158,6 +164,7 @@ Database: /app/data/homehub.sqlite
 | `failed to resolve source metadata for docker.io/library/node:...`（502） | Docker 镜像加速源失效。改用可用源，或先 `docker pull docker.m.daocloud.io/library/node:22-bookworm-slim` 再 `docker tag` 成本地同名镜像 |
 | `playwright install` 下载极慢/超时 | 取消 Dockerfile 中 `PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright` 的注释后重建 |
 | 首次启动 `npm ci` 慢 | 在 compose 的 command 里改用 `npm ci --registry=https://registry.npmmirror.com` |
+| `sgcc-fetcher` 的 `pip install` 慢/超时 | 在 `sgcc_fetcher/Dockerfile` 的 `pip install` 命令后加 `-i https://pypi.tuna.tsinghua.edu.cn/simple` |
 
 ### 5. 日常维护
 
@@ -166,6 +173,7 @@ Database: /app/data/homehub.sqlite
 | 更新业务代码（src / public） | 拉取新代码后 `sudo docker compose restart homehub`（源码是挂载的，无需重建镜像） |
 | 变更依赖（package.json） | `sudo docker compose down` → `sudo docker volume rm homehub_homehub_node_modules` → `sudo docker compose up -d` |
 | 修改 Dockerfile / 升级 Playwright | `sudo docker compose up -d --build` |
+| 更新用电取数 sidecar | `sudo docker compose up -d --build sgcc-fetcher` |
 | 修改 config.json | `sudo docker compose restart homehub` |
 | 更换超级管理员 | 改 `adminLogin` 后重启（该账号密码会被 `adminPassword` 覆盖） |
 | 查看日志 | `sudo docker compose logs -f --tail 100 homehub` |
@@ -190,8 +198,11 @@ Database: /app/data/homehub.sqlite
 | `adminEmail` | 空 | 可选：给管理员账号写一个邮箱登录别名；不影响其他功能 |
 | `adminPassword` | `homehub-demo` | 管理员密码；改后重启生效，并使该账号历史会话失效 |
 | `demoDeviceToken` | `local-homehub-device-token` | 演示设备（serial=`local-demo-screen`）的访问令牌 |
-| `credentialEncryptionKey` | 空 | 模型 API Key 的加密密钥，部署后勿更换 |
+| `credentialEncryptionKey` | 空 | 模型 API Key 与用电账号的加密密钥，部署后勿更换 |
 | `asrApiKey` / `asrModel` / `asrBaseUrl` | 空 / `fun-asr-flash-2026-06-15` / 空 | 可选的系统语音识别（ASR）配置；未配置时语音输入不可用 |
+| `sgccFetcherUrl` | `http://127.0.0.1:8789` | 用电取数 sidecar 地址；Docker 部署由环境变量覆盖为 `http://sgcc-fetcher:8789` |
+| `sgccFetcherToken` | 空 | sidecar 共享令牌；与 `sgcc-fetcher` 的 `SGCC_FETCHER_TOKEN` 保持一致 |
+| `electricityRefreshHours` | `12` | 家庭用电自动刷新间隔（6–24 小时） |
 
 ## 账号与权限
 
@@ -224,6 +235,26 @@ Database: /app/data/homehub.sqlite
 - **提醒**：连续 `remind_after_days`（默认 3）天未完成训练且今天没有进行中/已完成记录时，页面顶部提示。
 
 完整设计见 [`docs/fitness-design.md`](docs/fitness-design.md)。
+
+## 家庭用电（网上国网）
+
+概览页会显示家庭用电卡片：昨日用电、本月用电、本年用电、账户余额/应交金额，以及近 30 天日用电柱状图。账号在「用户 → 家庭用电」配置，由家庭创建者保存。
+
+实现方式：
+
+- `sgcc_fetcher/` 是一个独立的 Python sidecar，走**网上国网 App 接口**（协议来自 MIT 开源项目 [stevenjoezhang/hass-state-grid](https://github.com/stevenjoezhang/hass-state-grid)），不需要 Playwright、浏览器或验证码识别。
+- HomeHub 只把手机号/密码通过 Docker 内网传给 sidecar；密码和手机号在 HomeHub 的 SQLite 中用 `credentialEncryptionKey` 加密保存，sidecar 只缓存合成设备身份和约 15 天有效的登录 token。
+- 首次连接或服务端要求新设备验证时，国家电网会发送短信；在用户页输入 6 位验证码即可。之后 HomeHub 每 `electricityRefreshHours` 小时自动刷新一次。
+
+注意：
+
+- 仅适用于**国家电网**（网上国网）覆盖地区，南方电网（广东/广西/云南/贵州/海南）不适用。
+- 日用电数据通常延迟 1–2 天发布；上游缺失的数据显示为 `—`，不会填 0。
+- 接口为非公开接口，服务端升级后可能失效；项目会尽力保持登录态，但无法保证长期可用。
+- 国网密码连续错误 5 次会锁定约 30 分钟，短信验证码也有次数限制，请避免频繁重试。
+- sidecar 默认接受自签名证书（`SGCC_TLS_INSECURE=1`），只建议在 Docker 内网使用，不要映射端口到公网。
+- NAS 需要能访问 `csc-service.sgcc.com.cn:28630`；若内网有出站限制，请放行该地址。
+- sidecar 镜像基于 `python:3.12-slim`，适用于 x86_64 / arm64 NAS；ARMv7 设备可能需要在镜像内自行编译 `cryptography`。
 
 ## AI 助手与 MCP
 
@@ -275,6 +306,10 @@ GET    /api/household                  POST   /api/household/invites
 GET    /api/household/invites/inspect  POST   /api/household/invites/accept
 DELETE /api/household/members/:id      POST   /api/household/leave
 GET    /api/activities
+
+GET    /api/electricity
+PUT    /api/electricity/settings       POST   /api/electricity/verify
+POST   /api/electricity/refresh        DELETE /api/electricity/settings
 
 GET    /api/foods                      POST   /api/foods
 PATCH  /api/foods/:id                  DELETE /api/foods/:id
@@ -331,7 +366,7 @@ npm run check     # 语法检查
 npm test          # 全部测试（应全部通过）
 ```
 
-测试覆盖：领域规则、物品服务、家庭与邀请、账号与权限、删除用户、注册邀请码、Agent 工具、MCP 工具、健身抽取公平性与完整流程、UI 静态契约等。
+测试覆盖：领域规则、物品服务、家庭与邀请、账号与权限、删除用户、注册邀请码、Agent 工具、MCP 工具、健身抽取公平性与完整流程、家庭用电配置加密与短信验证、UI 静态契约等。
 
 ## Roadmap
 
