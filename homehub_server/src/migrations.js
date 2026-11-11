@@ -129,6 +129,7 @@ function migrateElectricityTables(db) {
       phone_hint TEXT NOT NULL DEFAULT '',
       password_encrypted TEXT NOT NULL,
       months INTEGER NOT NULL DEFAULT 2 CHECK (months >= 1 AND months <= 3),
+      pricing_json TEXT NOT NULL DEFAULT '{}',
       enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
       needs_sms INTEGER NOT NULL DEFAULT 0 CHECK (needs_sms IN (0, 1)),
       created_at TEXT NOT NULL,
@@ -143,6 +144,16 @@ function migrateElectricityTables(db) {
       updated_at TEXT NOT NULL
     );
   `);
+  migrateElectricityPricingColumn(db);
+}
+
+function migrateElectricityPricingColumn(db) {
+  const columns = new Set(
+    db.prepare("PRAGMA table_info(household_electricity_settings)").all().map((column) => column.name)
+  );
+  if (!columns.has("pricing_json")) {
+    db.exec("ALTER TABLE household_electricity_settings ADD COLUMN pricing_json TEXT NOT NULL DEFAULT '{}'");
+  }
 }
 
 module.exports = {

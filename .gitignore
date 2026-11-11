@@ -1,0 +1,5 @@
+# 部署根目录的运行时文件，不要提交
+data/
+config.json
+node_modules/
+*.log

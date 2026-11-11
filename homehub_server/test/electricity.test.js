@@ -63,6 +63,39 @@ test("electricity settings encrypt credentials and store a normalized snapshot",
   assert.equal(row.months, 2);
 });
 
+test("electricity pricing is stored and used for estimated daily costs", async () => {
+  const db = createTestDatabase();
+  const account = {
+    ...sampleAccount,
+    daily: [{ day: "2026-11-10", usage: 10, peak: 4, flat: 4, valley: 2 }]
+  };
+  const service = createElectricityService({
+    db,
+    secret: "test-encryption-secret",
+    baseUrl: "http://fetcher",
+    fetchImpl: fakeFetch((url) =>
+      url.endsWith("/fetch")
+        ? { body: { status: "ok", fetchedAt: "2026-11-12T08:00:00+08:00", accounts: [account] } }
+        : { status: 404, body: { error: "not found" } }
+    )
+  });
+
+  await service.saveSettings(1, 1, {
+    phone: "13800138000",
+    password: "account-password",
+    pricing: {
+      mode: "tou",
+      tou: { peak: 0.8, flat: 0.5, valley: 0.3 }
+    }
+  });
+  const state = await service.refresh(1);
+  assert.equal(state.data.accounts[0].daily[0].estimatedCost, 5.8);
+  assert.equal(state.data.accounts[0].estimated30dCost, 5.8);
+  assert.equal(state.settings.pricing.mode, "tou");
+  const row = db.prepare("SELECT pricing_json FROM household_electricity_settings WHERE household_id = 1").get();
+  assert.match(row.pricing_json, /"mode":"tou"/);
+});
+
 test("electricity refresh reports SMS verification and verify completes the login", async () => {
   const db = createTestDatabase();
   let verifyCalled = false;
@@ -133,6 +166,12 @@ test("electricity surfaces are wired into the overview and user settings", () =>
   assert.match(app, /\/api\/electricity\/settings/);
   assert.match(app, /\/api\/electricity\/verify/);
   assert.match(app, /\/api\/electricity\/refresh/);
+  assert.match(html, /name="pricingMode"/);
+  assert.match(html, /name="tier1Limit"/);
+  assert.match(html, /name="annualLimit2"/);
+  assert.match(app, /electricity-days/);
+  assert.match(app, /electricity-day-cost/);
   assert.match(css, /\.electricity-summary/);
   assert.match(css, /\.electricity-settings-form/);
+  assert.match(css, /\.electricity-pricing/);
 });

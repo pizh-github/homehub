@@ -4,7 +4,7 @@
 
 - **家庭物品**：有效期管理、到期提醒、地点复用、搜索筛选、墨水屏画面
 - **健身训练**：训练项目维护、按权重随机抽取每日训练、组打卡、有氧记录、日历预约、历史统计
-- **家庭用电**：概览页展示网上国网的昨日/本月/本年用电量、余额和近 30 天趋势，账号在用户页配置
+- **家庭用电**：概览页展示网上国网的昨日/本月/本年用电量、余额、近 30 天趋势与预估电费，账号和电价在用户页配置
 - **账号与家庭**：邀请码注册、家庭共享、成员管理、超级管理员、账号删除与昵称
 - **AI 助手 / MCP**：内置文字助手管理物品与健身，也可通过 MCP 令牌接入 Codex 等外部 Agent
 
@@ -107,29 +107,47 @@ npm test         # node --test，全部单元/集成测试
 
 ## Docker 部署（推荐）
 
-**仓库根目录即部署目录**：代码、`config.json`、`data/`、`Dockerfile`、`docker-compose.yml` 放在一起。
+**仓库根目录 = 部署根目录**：`docker-compose.yml` 放在根目录，应用代码在 `homehub_server/`，`config.json` 和 `data/` 也在根目录。这样更新时只替换 `homehub_server/`，不会动到配置和数据库。
 
 ### 1. 目录结构
 
 ```text
-/vol1/1000/Docker/homehub/        ← 仓库根（示例路径，按你的环境替换）
-├── Dockerfile
-├── docker-compose.yml
-├── .dockerignore
-├── config.json                   ← 自己创建，已被 .gitignore 忽略
-├── data/                         ← 数据库，运行时自动创建
-│   └── homehub.sqlite
-├── src/  public/  assets/
-├── sgcc_fetcher/                 ← 网上国网取数 sidecar（Python）
-└── test/ docs/
+/vol1/1000/Docker/homehub/        ← 部署根目录（仓库根，示例路径）
+├── docker-compose.yml            ← 使用仓库根目录这份
+├── config.json                   ← 自己创建；挂载到容器 /app/config.json
+├── data/                         ← 数据库和 sidecar 状态（运行时自动创建）
+│   ├── homehub.sqlite
+│   └── sgcc/                     ← 网上国网 sidecar 的设备身份/token
+├── node_modules/                 ← 宿主机依赖目录（首次启动自动 npm ci）
+└── homehub_server/               ← 应用代码（更新时整体替换）
+    ├── Dockerfile                ← build: ./homehub_server 使用它
+    ├── package.json
+    ├── src/  public/  assets/
+    ├── sgcc_fetcher/             ← 网上国网取数 sidecar（Python）
+    └── test/ docs/
 ```
 
-### 2. 准备配置
+### 2. 每个文件/目录放哪里
+
+| 文件或目录 | 放在哪里 | 说明 |
+|---|---|---|
+| `docker-compose.yml` | 部署根目录 | 使用仓库根目录这份；不要再把 `homehub_server/docker-compose.yml` 复制到根目录 |
+| `homehub_server/` | 部署根目录 | 整个应用目录；更新时整体替换 |
+| `homehub_server/Dockerfile` | 保持原位 | compose 的 `build: ./homehub_server` 使用它 |
+| `homehub_server/sgcc_fetcher/` | 保持原位 | sidecar 源码；**不要**把它移到根目录 |
+| `config.json` | 部署根目录 | 由 `homehub_server/config.example.json` 复制而来；挂载到 `/app/config.json` |
+| `data/` | 部署根目录 | SQLite 数据库与 `data/sgcc/` sidecar 状态；备份这个目录 |
+| `node_modules/` | 部署根目录 | 可选；首次启动自动 `npm ci`，也可改用命名卷 |
+| 根目录 `Dockerfile` | **不需要** | 之前复制过可以删除；主镜像用 `homehub_server/Dockerfile` |
+| 根目录 `sgcc_fetcher/` | **不需要** | 如果之前从 `homehub_server/` 移出来过，移动回去并更新 compose |
+
+> 如果你更习惯「应用目录即部署目录」，也可以把 `docker-compose.yml` 放进 `homehub_server/`，使用 `homehub_server/docker-compose.yml`；两种布局二选一，不要混用。
+
+### 3. 准备配置
 
 ```sh
-git clone <本仓库> /vol1/1000/Docker/homehub
 cd /vol1/1000/Docker/homehub
-cp config.example.json config.json
+cp homehub_server/config.example.json config.json
 openssl rand -hex 32    # 用于 credentialEncryptionKey
 openssl rand -hex 16    # 用于 demoDeviceToken
 vi config.json          # 填 adminLogin / adminPassword / 上面两个随机串
@@ -139,11 +157,12 @@ mkdir -p data
 
 字段含义见 [config.json 配置说明](#configjson-配置说明)。
 
-### 3. 启动
+### 4. 启动
 
 ```sh
 sudo docker compose up -d --build      # 首次构建会下载 Chromium，5~15 分钟
 sudo docker compose logs -f homehub
+sudo docker compose logs -f sgcc-fetcher
 ```
 
 看到下面两行即成功：
@@ -157,33 +176,36 @@ Database: /app/data/homehub.sqlite
 
 浏览器打开 `http://<NAS 内网 IP>:8788`，用 `adminLogin` / `adminPassword` 登录。
 
-### 4. 镜像构建的常见网络问题
+### 5. 镜像构建的常见网络问题
 
 | 现象 | 处理 |
 |---|---|
 | `failed to resolve source metadata for docker.io/library/node:...`（502） | Docker 镜像加速源失效。改用可用源，或先 `docker pull docker.m.daocloud.io/library/node:22-bookworm-slim` 再 `docker tag` 成本地同名镜像 |
+| `failed to resolve source metadata for docker.io/library/python:3.12-slim`（502） | 先 `sudo docker pull docker.m.daocloud.io/library/python:3.12-slim`，再 `sudo docker tag docker.m.daocloud.io/library/python:3.12-slim python:3.12-slim` |
 | `playwright install` 下载极慢/超时 | 取消 Dockerfile 中 `PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright` 的注释后重建 |
 | 首次启动 `npm ci` 慢 | 在 compose 的 command 里改用 `npm ci --registry=https://registry.npmmirror.com` |
-| `sgcc-fetcher` 的 `pip install` 慢/超时 | 在 `sgcc_fetcher/Dockerfile` 的 `pip install` 命令后加 `-i https://pypi.tuna.tsinghua.edu.cn/simple` |
+| `sgcc-fetcher` 的 `pip install` 慢/超时 | 在 `homehub_server/sgcc_fetcher/Dockerfile` 的 `pip install` 命令后加 `-i https://pypi.tuna.tsinghua.edu.cn/simple` |
 
-### 5. 日常维护
+### 6. 日常维护
 
 | 场景 | 操作 |
 |---|---|
-| 更新业务代码（src / public） | 拉取新代码后 `sudo docker compose restart homehub`（源码是挂载的，无需重建镜像） |
-| 变更依赖（package.json） | `sudo docker compose down` → `sudo docker volume rm homehub_homehub_node_modules` → `sudo docker compose up -d` |
+| 更新应用代码（homehub_server/src、public） | `git pull` 或替换 `homehub_server/` 后 `sudo docker compose restart homehub`（源码是挂载的，无需重建镜像） |
+| 更新整个 homehub_server 目录 | 替换目录后 `sudo docker compose up -d`；Node 代码立即生效，sidecar 有变化时再重建 |
+| 变更依赖（package.json） | `sudo docker compose down` → `sudo rm -rf node_modules` → `sudo docker compose up -d`（容器会重新 `npm ci`；若使用命名卷则删除 `homehub_homehub_node_modules`） |
 | 修改 Dockerfile / 升级 Playwright | `sudo docker compose up -d --build` |
 | 更新用电取数 sidecar | `sudo docker compose up -d --build sgcc-fetcher` |
 | 修改 config.json | `sudo docker compose restart homehub` |
 | 更换超级管理员 | 改 `adminLogin` 后重启（该账号密码会被 `adminPassword` 覆盖） |
-| 查看日志 | `sudo docker compose logs -f --tail 100 homehub` |
+| 查看日志 | `sudo docker compose logs -f --tail 100 homehub` 或 `... sgcc-fetcher` |
 | 备份数据 | 先 `sudo docker compose stop`，再 `cp -a data /vol1/1000/backup/homehub-$(date +%F)` |
 
-### 6. 关于 config.json 与密钥
+### 7. 关于 config.json 与密钥
 
-- `config.json` 含密钥，**不要提交到 Git**（已在 `.gitignore` 中）。
-- `credentialEncryptionKey` 用于 AES-256-GCM 加密用户填写的模型 API Key；**部署后不要随意更换**，否则已保存的 Key 无法解密。
+- `config.json` 含密钥，**不要提交到 Git**（仓库根目录与 `homehub_server/` 都已有 `.gitignore`）。
+- `credentialEncryptionKey` 用于 AES-256-GCM 加密用户填写的模型 API Key 和网上国网账号密码；**部署后不要随意更换**，否则已保存的 Key/账号无法解密。
 - 若未设置 `credentialEncryptionKey`，会兼容性地使用 `adminPassword` 作为加密密钥（不建议）。
+- 用电账号密码由 HomeHub 加密保存；`sgcc-fetcher` 不保存密码，只在 `data/sgcc/` 缓存设备身份和登录 token。
 
 ## config.json 配置说明
 
@@ -192,7 +214,7 @@ Database: /app/data/homehub.sqlite
 | `host` | `127.0.0.1` | 监听地址；容器内用 `0.0.0.0`（Docker 部署由环境变量 `HOST` 覆盖） |
 | `port` | `8788` | 监听端口 |
 | `timezone` | `Asia/Shanghai` | 计算到期与训练日期使用的时区 |
-| `databasePath` | `data/homehub.sqlite` | SQLite 文件路径（相对仓库根） |
+| `databasePath` | `data/homehub.sqlite` | SQLite 文件路径（相对应用目录，容器内为 `/app`） |
 | `secureCookies` | `false` | 仅 HTTPS 直连时设为 `true`；反向代理终结 TLS 时保持 `false` |
 | `adminLogin` | `admin` | 初始管理员登录名，**该账号即超级管理员** |
 | `adminEmail` | 空 | 可选：给管理员账号写一个邮箱登录别名；不影响其他功能 |
@@ -238,13 +260,28 @@ Database: /app/data/homehub.sqlite
 
 ## 家庭用电（网上国网）
 
-概览页会显示家庭用电卡片：昨日用电、本月用电、本年用电、账户余额/应交金额，以及近 30 天日用电柱状图。账号在「用户 → 家庭用电」配置，由家庭创建者保存。
+概览页会显示家庭用电卡片：昨日用电、本月用电、本年用电、账户余额/应交金额，以及近 30 天日用电柱状图。柱状图下方会标出日期、当日用电量和预估电费。账号在「用户 → 家庭用电」配置，由家庭创建者保存。
 
 实现方式：
 
-- `sgcc_fetcher/` 是一个独立的 Python sidecar，走**网上国网 App 接口**（协议来自 MIT 开源项目 [stevenjoezhang/hass-state-grid](https://github.com/stevenjoezhang/hass-state-grid)），不需要 Playwright、浏览器或验证码识别。
+- `homehub_server/sgcc_fetcher/` 是一个独立的 Python sidecar，走**网上国网 App 接口**（协议来自 MIT 开源项目 [stevenjoezhang/hass-state-grid](https://github.com/stevenjoezhang/hass-state-grid)），不需要 Playwright、浏览器或验证码识别。
 - HomeHub 只把手机号/密码通过 Docker 内网传给 sidecar；密码和手机号在 HomeHub 的 SQLite 中用 `credentialEncryptionKey` 加密保存，sidecar 只缓存合成设备身份和约 15 天有效的登录 token。
 - 首次连接或服务端要求新设备验证时，国家电网会发送短信；在用户页输入 6 位验证码即可。之后 HomeHub 每 `electricityRefreshHours` 小时自动刷新一次。
+- 用户页可选择电价估算方式：单一电价、分时电价（峰/平/谷）或阶梯电价。阶梯电价有三档，每档都可以单独设置峰/平/谷电价；分时估算使用国网返回的峰/平/谷电量，阶梯按自然月累计用量分档。界面只填写电价，不填写自定义时段；分时金额直接按国网返回的峰/平/谷电量计算。
+- 阶梯电价可以填写第一档年上限和第二档年上限（第二档年上限也是第三档年起点，例如 2160 / 4200 度/年），保存时会自动换算为 180 / 350 度/月的分档上限。
+
+可用数据字段（sidecar 已归一化返回）：
+
+| 分类 | 字段 |
+|---|---|
+| 账户 | 户号、户名、地址、地区编码、供电单位、用电类型 |
+| 每日 | 日期、用电量、日电费、尖/峰/平/谷电量 |
+| 月度账单 | 结算月、电量、电费、起止日期 |
+| 年度 | 本年累计电量、本年累计电费 |
+| 余额 | 余额/应交、欠费、违约金、预付费/后付费、日期 |
+| 电表 | 抄表日期、读数、互感器倍率 |
+
+接口只提供日级和分时级数据，不提供小时级明细。每日 `charge`（国网 `thisAmt`）有值时可直接作为当日电费；目前预估金额默认按用户配置的电价计算。
 
 注意：
 

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+  <rect width="400" height="300" fill="#FFFFFF"/>
+  <rect x="10" y="10" width="380" height="280" fill="none" stroke="#000000" stroke-width="5"/>
+  <!-- 状态点：第 1 个高亮 -->
+  <circle cx="164" cy="38" r="5" fill="#000000"/>
+  <circle cx="188" cy="38" r="5" fill="none" stroke="#000000" stroke-width="2"/>
+  <circle cx="212" cy="38" r="5" fill="none" stroke="#000000" stroke-width="2"/>
+  <circle cx="236" cy="38" r="5" fill="none" stroke="#000000" stroke-width="2"/>
+  <!-- 笔记本电脑 -->
+  <rect x="152" y="68" width="96" height="54" rx="4" fill="none" stroke="#000000" stroke-width="5"/>
+  <path d="M184 86 L174 95 L184 104" fill="none" stroke="#000000" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M216 86 L226 95 L216 104" fill="none" stroke="#000000" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="206" y1="82" x2="194" y2="108" stroke="#000000" stroke-width="4" stroke-linecap="round"/>
+  <rect x="138" y="128" width="124" height="9" rx="4.5" fill="#000000"/>
+  <!-- 进度条 -->
+  <rect x="130" y="155" width="140" height="14" rx="7" fill="none" stroke="#000000" stroke-width="4"/>
+  <rect x="133" y="157" width="88" height="10" rx="5" fill="#000000"/>
+  <line x1="170" y1="182" x2="230" y2="182" stroke="#000000" stroke-width="4"/>
+  <text x="200" y="240" text-anchor="middle" font-size="50" font-weight="bold" letter-spacing="6" fill="#000000" font-family="'Noto Sans SC','Microsoft YaHei','PingFang SC',sans-serif">工作中</text>
+  <text x="200" y="266" text-anchor="middle" font-size="14" font-weight="bold" letter-spacing="8" fill="#000000" font-family="'Noto Sans SC','Microsoft YaHei','PingFang SC',sans-serif">WORKING</text>
+</svg>

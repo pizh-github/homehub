@@ -1406,9 +1406,13 @@ function electricityMonthDay(value) {
   return match ? `${match[2]}-${match[3]}` : String(value || "");
 }
 
-function electricityKpi(label, value, unit, hint) {
+function electricityKpi(label, value, unit, hint, cost) {
   const digits = unit === "元" ? 2 : 1;
-  return `<div class="electricity-kpi"><span>${escapeHtml(label)}</span><strong>${escapeHtml(formatElectricityNumber(value, digits))}<small>${escapeHtml(unit)}</small></strong><small>${escapeHtml(hint || "")}</small></div>`;
+  const costNumber = cost === null || cost === undefined ? null : Number(cost);
+  const costText = Number.isFinite(costNumber)
+    ? `<em class="electricity-kpi-cost">（¥${formatElectricityNumber(costNumber, 2)}）</em>`
+    : "";
+  return `<div class="electricity-kpi"><span>${escapeHtml(label)}</span><strong>${escapeHtml(formatElectricityNumber(value, digits))}<small>${escapeHtml(unit)}</small>${costText}</strong><small>${escapeHtml(hint || "")}</small></div>`;
 }
 
 async function loadElectricity() {
@@ -1441,17 +1445,31 @@ function renderElectricityOverview() {
   state.electricityAccountId = account.id;
   const settings = electricity.settings || {};
   const accountSelect = accounts.length > 1
-    ? `<select class="electricity-account-select" data-electricity-account aria-label="选择用电户号">${accounts.map((item) => `<option value="${escapeHtml(item.id)}"${item.id === account.id ? " selected" : ""}>${escapeHtml(item.name || "用电户号")} ${escapeHtml(item.numberSuffix || "")}</option>`).join("")}</select>`
+    ? `<select class="electricity-account-select" data-electricity-account aria-label="选择用电户号">${accounts.map((item) => `<option value="${escapeHtml(item.id)}"${item.id === account.id ? " selected" : ""}>${escapeHtml(item.name || `用电户号 ****${item.numberSuffix || ""}`)}</option>`).join("")}</select>`
     : "";
   const daily = Array.isArray(account.daily) ? account.daily.slice(-30) : [];
   const maxUsage = daily.reduce((max, item) => Math.max(max, Number(item.usage) || 0), 0);
-  const bars = daily.map((item) => {
+  const days = daily.map((item) => {
     const usage = Number(item.usage);
     const valid = Number.isFinite(usage) && usage > 0;
     const height = valid ? Math.max(4, Math.round((usage / Math.max(1, maxUsage)) * 100)) : 2;
-    const label = `${item.day}${Number.isFinite(usage) ? ` · ${usage} 度` : " · 无数据"}`;
-    return `<span class="electricity-bar${valid ? "" : " empty"}" style="height:${height}%" title="${escapeHtml(label)}"></span>`;
+    const cost = item.estimatedCost;
+    const costText =
+      cost === null || cost === undefined || !Number.isFinite(Number(cost))
+        ? "—"
+        : `¥${Number(cost).toFixed(2)}`;
+    const usageText = Number.isFinite(usage) ? formatElectricityNumber(usage) : "—";
+    return `<div class="electricity-day"><span class="electricity-day-usage">${escapeHtml(usageText)}</span><span class="electricity-day-cost">${escapeHtml(costText)}</span><div class="electricity-day-plot"><span class="electricity-bar${valid ? "" : " empty"}" style="height:${height}%"></span></div><span class="electricity-day-date">${escapeHtml(electricityMonthDay(item.day))}</span></div>`;
   }).join("");
+  const totalUsage = daily.reduce((sum, item) => sum + (Number(item.usage) || 0), 0);
+  const averageUsage = daily.length ? totalUsage / daily.length : 0;
+  const estimatedCost = Number(account.estimated30dCost);
+  const costSummary = Number.isFinite(estimatedCost) && account.estimated30dCost !== null
+    ? ` · 预估 ¥${estimatedCost.toFixed(2)}`
+    : "";
+  const summary = daily.length
+    ? `合计 ${formatElectricityNumber(totalUsage)} 度 · 日均 ${formatElectricityNumber(averageUsage)} 度${costSummary}`
+    : "";
   const balanceValue = account.balance ?? account.amountDue;
   const balanceLabel = account.balance !== null && account.balance !== undefined
     ? "账户余额"
@@ -1475,19 +1493,69 @@ function renderElectricityOverview() {
       </div>
     </div>
     <div class="electricity-kpis">
-      ${electricityKpi("昨日用电", account.latestUsage, "度", account.latestDate ? electricityMonthDay(account.latestDate) : "等待上游发布")}
-      ${electricityKpi("本月用电", account.currentMonthUsage, "度", monthBill ? `上月 ${formatElectricityNumber(monthBill.usage)} 度` : "按日累计")}
+      ${electricityKpi("昨日用电", account.latestUsage, "度", account.latestDate ? electricityMonthDay(account.latestDate) : "等待上游发布", account.latest?.estimatedCost ?? account.latestCost)}
+      ${electricityKpi("本月用电", account.currentMonthUsage, "度", monthBill ? `上月 ${formatElectricityNumber(monthBill.usage)} 度${monthBill.charge !== null && monthBill.charge !== undefined ? `（¥${formatElectricityNumber(monthBill.charge, 2)}）` : ""}` : "按日累计", account.estimatedMonthCost)}
       ${electricityKpi("本年用电", account.currentYearUsage, "度", account.currentYearCharge !== null && account.currentYearCharge !== undefined ? `本年电费 ¥${formatElectricityNumber(account.currentYearCharge, 2)}` : "本年累计")}
       ${electricityKpi(balanceLabel, balanceValue, "元", balanceHint)}
     </div>
     <div class="electricity-chart">
-      <div class="electricity-chart-head"><span>近 30 天日用电${account.name ? ` · ${escapeHtml(account.name)}` : ""}</span><span>${daily.length ? `最高 ${formatElectricityNumber(maxUsage)} 度` : "暂无数据"}</span></div>
-      ${daily.length ? `<div class="electricity-bars">${bars}</div>` : `<p class="electricity-empty">暂无可用的日用电数据。</p>`}
+      <div class="electricity-chart-head"><span>近 30 天日用电</span><span>${daily.length ? `最高 ${formatElectricityNumber(maxUsage)} 度` : "暂无数据"}</span></div>
+      ${daily.length ? `<div class="electricity-days-scroll"><div class="electricity-days">${days}</div></div><p class="electricity-chart-summary">${escapeHtml(summary)}</p>` : `<p class="electricity-empty">暂无可用的日用电数据。</p>`}
     </div>
-    ${settings.phoneHint ? `<p class="electricity-empty">账号 ${escapeHtml(settings.phoneHint)}${account.address ? ` · ${escapeHtml(account.address)}` : ""}</p>` : ""}
+    ${account.name || account.address ? `<p class="electricity-empty">${escapeHtml(account.name || `用电户号 ****${account.numberSuffix || ""}`)}${account.address ? ` · ${escapeHtml(account.address)}` : ""}</p>` : ""}
     ${alerts.map((text) => `<p class="electricity-error">${escapeHtml(text)}</p>`).join("")}
   `;
   node.classList.remove("hidden");
+}
+
+function electricityDefaultPricing() {
+  return {
+    mode: "none",
+    flatPrice: 0.55,
+    tou: { peak: 0.55, flat: 0.55, valley: 0.55 },
+    tiers: [
+      { limit: 180, single: 0.55, peak: 0.55, flat: 0.55, valley: 0.55 },
+      { limit: 350, single: 0.55, peak: 0.55, flat: 0.55, valley: 0.55 },
+      { limit: null, single: 0.55, peak: 0.55, flat: 0.55, valley: 0.55 }
+    ],
+    annual: { tier1: 2160, tier2: 4200 }
+  };
+}
+
+function setElectricityTierFields(form, prefix, tier) {
+  const single = tier?.single ?? tier?.price ?? 0.55;
+  form.elements[`${prefix}SinglePrice`].value = single;
+  form.elements[`${prefix}PeakPrice`].value = tier?.peak ?? single;
+  form.elements[`${prefix}FlatPrice`].value = tier?.flat ?? single;
+  form.elements[`${prefix}ValleyPrice`].value = tier?.valley ?? single;
+}
+
+function setElectricityPricingForm(form, pricing) {
+  const value = pricing || electricityDefaultPricing();
+  const tou = value.tou || {};
+  const tiers = Array.isArray(value.tiers) ? value.tiers : [];
+  form.elements.pricingMode.value = value.mode || "none";
+  form.elements.flatPrice.value = value.flatPrice ?? 0.55;
+  form.elements.touPeakPrice.value = tou.peak ?? value.flatPrice ?? 0.55;
+  form.elements.touFlatPrice.value = tou.flat ?? value.flatPrice ?? 0.55;
+  form.elements.touValleyPrice.value = tou.valley ?? value.flatPrice ?? 0.55;
+  form.elements.tier1Limit.value = tiers[0]?.limit ?? 180;
+  form.elements.tier2Limit.value = tiers[1]?.limit ?? 350;
+  form.elements.annualLimit1.value = value.annual?.tier1 ?? (tiers[0]?.limit ?? 180) * 12;
+  form.elements.annualLimit2.value = value.annual?.tier2 ?? (tiers[1]?.limit ?? 350) * 12;
+  setElectricityTierFields(form, "tier1", tiers[0]);
+  setElectricityTierFields(form, "tier2", tiers[1]);
+  setElectricityTierFields(form, "tier3", tiers[2]);
+  updateElectricityPricingVisibility();
+}
+
+function updateElectricityPricingVisibility() {
+  const form = $("#electricitySettingsForm");
+  if (!form?.elements.pricingMode) return;
+  const mode = form.elements.pricingMode.value || "none";
+  form.querySelectorAll("[data-pricing-group]").forEach((element) => {
+    element.classList.toggle("hidden", element.dataset.pricingGroup !== mode);
+  });
 }
 
 function renderElectricitySettings() {
@@ -1515,6 +1583,9 @@ function renderElectricitySettings() {
       form.elements.phone.value = "";
       form.elements.password.value = "";
       form.elements.months.value = "2";
+      setElectricityPricingForm(form, null);
+    } else {
+      updateElectricityPricingVisibility();
     }
     form.elements.phone.placeholder = "网上国网登录手机号";
     form.elements.password.placeholder = "首次配置必填";
@@ -1533,6 +1604,9 @@ function renderElectricitySettings() {
     form.elements.phone.value = "";
     form.elements.password.value = "";
     form.elements.months.value = String(settings.months || 2);
+    setElectricityPricingForm(form, settings.pricing);
+  } else {
+    updateElectricityPricingVisibility();
   }
   form.elements.phone.placeholder = `已绑定 ${settings.phoneHint}（留空保留）`;
   form.elements.password.placeholder = "留空保留原密码";
@@ -2710,7 +2784,43 @@ $("#electricitySettingsForm").addEventListener("submit", async (event) => {
       body: JSON.stringify({
         phone: data.get("phone"),
         password: data.get("password"),
-        months: Number(data.get("months"))
+        months: Number(data.get("months")),
+        pricing: {
+          mode: data.get("pricingMode"),
+          flatPrice: data.get("flatPrice"),
+          tou: {
+            peak: data.get("touPeakPrice"),
+            flat: data.get("touFlatPrice"),
+            valley: data.get("touValleyPrice")
+          },
+          annual: {
+            tier1: data.get("annualLimit1"),
+            tier2: data.get("annualLimit2")
+          },
+          tiers: [
+            {
+              limit: data.get("tier1Limit"),
+              single: data.get("tier1SinglePrice"),
+              peak: data.get("tier1PeakPrice"),
+              flat: data.get("tier1FlatPrice"),
+              valley: data.get("tier1ValleyPrice")
+            },
+            {
+              limit: data.get("tier2Limit"),
+              single: data.get("tier2SinglePrice"),
+              peak: data.get("tier2PeakPrice"),
+              flat: data.get("tier2FlatPrice"),
+              valley: data.get("tier2ValleyPrice")
+            },
+            {
+              limit: null,
+              single: data.get("tier3SinglePrice"),
+              peak: data.get("tier3PeakPrice"),
+              flat: data.get("tier3FlatPrice"),
+              valley: data.get("tier3ValleyPrice")
+            }
+          ]
+        }
       })
     });
     state.electricity = result;
@@ -2767,6 +2877,37 @@ $("#electricityVerifyForm").addEventListener("submit", async (event) => {
   } finally {
     button.disabled = false;
     state.electricityBusy = false;
+  }
+});
+
+$("#electricitySettingsForm").addEventListener("change", (event) => {
+  if (event.target.name === "pricingMode") updateElectricityPricingVisibility();
+});
+
+$("#electricitySettingsForm").addEventListener("input", (event) => {
+  const form = event.target.form;
+  if (!form) return;
+  if (event.target.name === "annualLimit1") {
+    const annual = Number(event.target.value);
+    if (Number.isFinite(annual) && annual > 0) {
+      form.elements.tier1Limit.value = Math.max(1, Math.round(annual / 12));
+    }
+  } else if (event.target.name === "annualLimit2") {
+    const annual = Number(event.target.value);
+    const tier1 = Math.max(1, Number(form.elements.tier1Limit.value) || 180);
+    if (Number.isFinite(annual) && annual > 0) {
+      form.elements.tier2Limit.value = Math.max(tier1 + 1, Math.round(annual / 12));
+    }
+  } else if (event.target.name === "tier1Limit") {
+    const monthly = Number(event.target.value);
+    if (Number.isFinite(monthly) && monthly > 0) {
+      form.elements.annualLimit1.value = Math.round(monthly * 12);
+    }
+  } else if (event.target.name === "tier2Limit") {
+    const monthly = Number(event.target.value);
+    if (Number.isFinite(monthly) && monthly > 0) {
+      form.elements.annualLimit2.value = Math.round(monthly * 12);
+    }
   }
 });
 

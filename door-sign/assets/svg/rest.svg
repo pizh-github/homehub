@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+  <rect width="400" height="300" fill="#000000"/>
+  <rect x="10" y="10" width="380" height="280" fill="none" stroke="#FFFFFF" stroke-width="5"/>
+  <!-- 状态点：第 2 个高亮 -->
+  <circle cx="164" cy="38" r="5" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="188" cy="38" r="5" fill="#FFFFFF"/>
+  <circle cx="212" cy="38" r="5" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="236" cy="38" r="5" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <!-- 月亮 -->
+  <circle cx="200" cy="130" r="42" fill="#FFFFFF"/>
+  <circle cx="218" cy="118" r="38" fill="#000000"/>
+  <!-- 星光 -->
+  <path d="M0 -9 C1.8 -2.7 2.7 -1.8 9 0 C2.7 1.8 1.8 2.7 0 9 C-1.8 2.7 -2.7 1.8 -9 0 C-2.7 -1.8 -1.8 -2.7 0 -9 Z" transform="translate(136,85)" fill="#FFFFFF"/>
+  <path d="M0 -7 C1.4 -2.1 2.1 -1.4 7 0 C2.1 1.4 1.4 2.1 0 7 C-1.4 2.1 -2.1 1.4 -7 0 C-2.1 -1.4 -1.4 -2.1 0 -7 Z" transform="translate(258,162)" fill="#FFFFFF"/>
+  <!-- Zzz -->
+  <text x="286" y="116" font-size="24" font-weight="bold" fill="#FFFFFF" font-family="'Noto Sans SC','Microsoft YaHei','PingFang SC',sans-serif">Z</text>
+  <text x="308" y="93" font-size="18" font-weight="bold" fill="#FFFFFF" font-family="'Noto Sans SC','Microsoft YaHei','PingFang SC',sans-serif">z</text>
+  <text x="322" y="76" font-size="13" font-weight="bold" fill="#FFFFFF" font-family="'Noto Sans SC','Microsoft YaHei','PingFang SC',sans-serif">z</text>
+  <line x1="170" y1="182" x2="230" y2="182" stroke="#FFFFFF" stroke-width="4"/>
+  <text x="200" y="240" text-anchor="middle" font-size="50" font-weight="bold" letter-spacing="6" fill="#FFFFFF" font-family="'Noto Sans SC','Microsoft YaHei','PingFang SC',sans-serif">休息中</text>
+  <text x="200" y="266" text-anchor="middle" font-size="14" font-weight="bold" letter-spacing="8" fill="#FFFFFF" font-family="'Noto Sans SC','Microsoft YaHei','PingFang SC',sans-serif">RESTING</text>
+</svg>

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import os
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -72,6 +73,28 @@ def _daily_payload(reading: DailyReading) -> dict[str, Any]:
     }
 
 
+def _looks_technical(value: str) -> bool:
+    text = str(value or "").strip()
+    if not text:
+        return True
+    if ":" in text or len(text) > 24:
+        return True
+    return bool(re.fullmatch(r"[0-9a-fA-F._:-]{16,}", text))
+
+
+def _display_name(account: Any) -> str:
+    name = str(getattr(account, "name", "") or "").strip()
+    if not _looks_technical(name):
+        return name
+    suffix = str(getattr(account, "cons_no_src", "") or "")[-4:]
+    return f"用电户号 ****{suffix}" if suffix else "用电户号"
+
+
+def _display_address(account: Any) -> str:
+    address = str(getattr(account, "address", "") or "").strip()
+    return "" if _looks_technical(address) else address
+
+
 def _bill_payload(bill: MonthlyBill) -> dict[str, Any]:
     return {
         "month": bill.month.strftime("%Y-%m"),
@@ -95,10 +118,10 @@ def _account_payload(usage: AccountUsage) -> dict[str, Any]:
     )
     return {
         "id": account.account_id,
-        "name": account.name,
+        "name": _display_name(account),
         "numberSuffix": account.cons_no_src[-4:],
         "numberMasked": account.masked_number,
-        "address": account.address,
+        "address": _display_address(account),
         "latest": _daily_payload(latest) if latest else None,
         "latestDate": latest.day.isoformat() if latest else None,
         "latestUsage": _round(latest.usage) if latest else None,
@@ -139,10 +162,10 @@ def _account_payload(usage: AccountUsage) -> dict[str, Any]:
 def _account_summary(account: Any) -> dict[str, Any]:
     return {
         "id": account.account_id,
-        "name": account.name,
+        "name": _display_name(account),
         "numberSuffix": account.cons_no_src[-4:],
         "numberMasked": account.masked_number,
-        "address": account.address,
+        "address": _display_address(account),
     }
 
 

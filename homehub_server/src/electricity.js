@@ -1,6 +1,7 @@
 "use strict";
 
 const { decryptSecret, encryptSecret } = require("./aiSettings");
+const { estimateAccountCosts, normalizePricing } = require("./pricing");
 
 const DEFAULT_MONTHS = 2;
 const DEFAULT_REFRESH_HOURS = 12;
@@ -61,12 +62,21 @@ function createElectricityService({
     return db.prepare("SELECT * FROM household_electricity_snapshots WHERE household_id = ?").get(householdId);
   }
 
+  function pricingFromRow(row) {
+    try {
+      return normalizePricing(JSON.parse(row.pricing_json || "{}"));
+    } catch {
+      return normalizePricing({});
+    }
+  }
+
   function publicSettings(row) {
     return {
       phoneHint: row.phone_hint,
       months: row.months,
       enabled: Boolean(row.enabled),
       needsSms: Boolean(row.needs_sms),
+      pricing: pricingFromRow(row),
       updatedAt: row.updated_at
     };
   }
@@ -198,6 +208,15 @@ function createElectricityService({
       throw new ElectricityError("密码过长", 400, "invalid_password");
     }
     const months = normalizeMonths(input.months, existing?.months ?? DEFAULT_MONTHS);
+    let pricingInput = input.pricing;
+    if (!pricingInput && existing?.pricing_json) {
+      try {
+        pricingInput = JSON.parse(existing.pricing_json);
+      } catch {
+        pricingInput = {};
+      }
+    }
+    const pricing = normalizePricing(pricingInput || {});
     let phoneEncrypted = existing?.phone_encrypted;
     let hint = existing?.phone_hint || "";
     let phoneChanged = false;
@@ -221,16 +240,16 @@ function createElectricityService({
       db.prepare(`
         UPDATE household_electricity_settings
         SET updated_by_user_id = ?, phone_encrypted = ?, phone_hint = ?, password_encrypted = ?,
-          months = ?, enabled = 1, needs_sms = 0, updated_at = ?
+          months = ?, pricing_json = ?, enabled = 1, needs_sms = 0, updated_at = ?
         WHERE household_id = ?
-      `).run(userId, phoneEncrypted, hint, passwordEncrypted, months, now, householdId);
+      `).run(userId, phoneEncrypted, hint, passwordEncrypted, months, JSON.stringify(pricing), now, householdId);
     } else {
       db.prepare(`
         INSERT INTO household_electricity_settings
           (household_id, updated_by_user_id, phone_encrypted, phone_hint,
-           password_encrypted, months, enabled, needs_sms, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
-      `).run(householdId, userId, phoneEncrypted, hint, passwordEncrypted, months, now, now);
+           password_encrypted, months, pricing_json, enabled, needs_sms, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
+      `).run(householdId, userId, phoneEncrypted, hint, passwordEncrypted, months, JSON.stringify(pricing), now, now);
     }
     if (phoneChanged) {
       db.prepare("DELETE FROM household_electricity_snapshots WHERE household_id = ?").run(householdId);
@@ -258,10 +277,14 @@ function createElectricityService({
     }
     const payload = result.payload || {};
     if (result.status === 200 && payload.status === "ok") {
+      const accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
+      const pricing = pricingFromRow(row);
+      estimateAccountCosts(accounts, pricing);
       saveSnapshot(householdId, {
         fetchedAt: payload.fetchedAt || new Date().toISOString(),
         months,
-        accounts: Array.isArray(payload.accounts) ? payload.accounts : []
+        pricing,
+        accounts
       }, "ok", "");
       db.prepare("UPDATE household_electricity_settings SET needs_sms = 0, updated_at = ? WHERE household_id = ?")
         .run(new Date().toISOString(), householdId);

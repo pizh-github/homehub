@@ -1,0 +1,206 @@
+# 4.2 寸三色墨水屏门牌（ESP32-C3）
+
+目标板：`tools/eink-upload/resource/Fwd_ ESP32C3/ESP32C3墨水屏开发板`
+屏幕：GDEQ042Z21 / UC8276，400x300 黑白红三色。
+
+功能：
+
+- 四个状态：`work` 工作中、`rest` 休息中、`game` 游戏中、`idle` 空。
+- **四张状态图直接写在固件里**，设备不再下载图片；每次 API 只取一个状态。
+- 默认每 10 分钟唤醒一次，轮询间隔由服务器页面设置。
+- 状态没变就不刷屏，直接继续深睡。
+- 电量**每累计 24 小时读取一次**，第一次上电会读。
+- 电量低于 20% 时，状态图四周画 6px 红色边框。
+- IO5 按键立即唤醒并强制刷新。
+- 每次唤醒检查服务器固件版本，有新版本先 OTA。
+- 服务器页面显示电量、上次在线、RSSI、设备固件版本。
+
+## 目录
+
+```text
+door-sign/
+├── platformio.ini
+├── partitions_ota.csv
+├── src/
+│   ├── config.h        # Wi-Fi / 服务器 / Token / 版本
+│   ├── main.cpp        # 深睡、Wi-Fi、manifest、刷屏、OTA
+│   └── frames.h        # 四张 30000 字节状态帧（自动生成）
+├── assets/svg/         # 四张状态图源文件（改图用）
+├── tools/gen_frames.py # SVG -> src/frames.h
+├── wifi/               # Windows bat 状态切换脚本
+└── README.md
+```
+
+## 1. 服务器准备
+
+门牌依赖 `homehub_server` 的门牌功能：
+
+- `config.json` 要有：
+
+```json
+{
+  "host": "0.0.0.0",
+  "port": 8788,
+  "doorSignToken": "change-this-door-sign-token"
+}
+```
+
+- 服务器需要是包含门牌页面的版本；旧版没有 `/api/door-sign/*`。
+- 登录账号必须是**超级管理员**，导航里才会出现「门牌」。
+- 门牌页面可以：
+  - 切换四张状态；
+  - 修改轮询间隔（分钟）；
+  - 查看电量/上次在线/RSSI/设备固件版本；
+  - 上传 `firmware.bin` 并设置版本号。
+
+设备令牌必须和固件 `src/config.h` 的 `DOOR_SIGN_TOKEN` 一致。
+
+## 2. 固件配置
+
+编辑 `src/config.h`：
+
+| 配置 | 说明 |
+|---|---|
+| `WIFI_SSID` / `WIFI_PASS` | 家里 Wi-Fi |
+| `USE_STATIC_IP` / `STATIC_IP` | 推荐固定 IP |
+| `SERVER_BASE` | `http://<homehub_server IP>:8788` |
+| `DOOR_SIGN_TOKEN` | 和服务器 `doorSignToken` 一致 |
+| `FIRMWARE_VERSION` | 当前固件版本，整数；OTA 前 +1 |
+| `POLL_MINUTES` | 服务器不可达时的兜底间隔 |
+| `DEBUG_SERIAL` | 调试串口，量产可改 0 |
+| `DEBUG_STAY_AWAKE` | 调试时保持不休眠 |
+| `BATTERY_LOW_PERCENT` | 低电红框阈值，默认 20 |
+| `OTA_MIN_BATTERY_PERCENT` | 低于此电量跳过 OTA，默认 30 |
+
+## 3. 编译烧录
+
+```powershell
+cd D:\MagicDoor\Reasonix\homehub\door-sign
+pio run -t upload
+```
+
+第一次会写入 OTA 分区表。烧完如果串口没日志：
+
+- 按一下板子的 **RST**（不要按 BOOT）；
+- 或：
+
+```powershell
+& "$env:USERPROFILE\.platformio\penv\Scripts\python.exe" `
+  "C:\Users\pizh\.platformio\packages\tool-esptoolpy\esptool.py" `
+  --port COM11 --before no_reset --after watchdog_reset chip_id
+```
+
+烧录时不要按住 BOOT/IO9。
+
+## 4. 运行流程
+
+```text
+定时/IO5 唤醒
+  ├─ 电量：累计睡眠 ≥24h 才读一次；否则用上次值
+  ├─ 连 Wi-Fi（静态 IP + 缓存信道/BSSID）
+  ├─ GET /api/door-sign/manifest
+  │    ├─ 上报 battery/batteryPct/rssi/wake/version
+  │    ├─ 返回 state / pollSeconds / 固件版本
+  │    └─ 有新固件且电量 ≥30% → OTA → 重启
+  ├─ state 变了 / 按键 / 首次 / 低电状态变化
+  │    └─ 从固件取本地帧 → 必要时加红框 → 全刷
+  └─ 关 Wi-Fi → deep sleep
+```
+
+服务器不可达：
+
+- 保留屏幕最后一张图；
+- 失败退避 2/4/8/16 分钟，最多到轮询间隔；
+- 首次启动没有图时显示本地 `idle` 备用帧。
+
+## 5. 低电红框
+
+- 电量按 4.2V~3.3V 锂电曲线换算百分比；
+- 低于 20% 时，在 400x300 帧四周画 6px 红框；
+- 低电状态变化会触发一次刷屏；
+- 每天只在采样到新电量时更新红框，不会每小时刷屏。
+
+## 6. IO5 按键
+
+- 低电平唤醒；
+- 唤醒后忽略“状态没变”，强制刷新当前状态；
+- 刷新过程中再按不会重复触发。
+
+## 7. OTA
+
+1. 改 `src/config.h` 的 `FIRMWARE_VERSION`（例如 1 → 2）。
+2. `pio run` 生成 `.pio\build\esp32c3\firmware.bin`。
+3. 服务器「门牌」页面 → 固件 OTA：
+   - 版本号填 **2**；
+   - 选择 `firmware.bin`；
+   - 上传。
+4. 门牌下次唤醒看到服务器版本更高，会先 OTA；成功后重启，下一次唤醒刷新状态。
+
+注意：
+
+- 上传的是应用固件 `firmware.bin`，不是 bootloader/合并镜像。
+- 服务器检查文件头 `0xE9`。
+- 电量 <30% 会跳过 OTA。
+- OTA 期间不要断电。
+
+## 8. 修改状态图
+
+四张源图在 `assets/svg/`。改完后重新生成 `src/frames.h`：
+
+```powershell
+cd D:\MagicDoor\Reasonix\homehub\door-sign
+python tools\gen_frames.py
+pio run -t upload
+```
+
+生成格式：
+
+- 400x300，1 bit/像素，MSB-first，白=1 黑=0；
+- 一帧 30000 字节：前 15000 黑白层，后 15000 红层（1=不上红，0=红）；
+- 状态图本身是黑白的；红色只用于低电边框。
+
+## 9. Windows bat
+
+`wifi/` 下：
+
+| 文件 | 作用 |
+|---|---|
+| `work.bat` / `rest.bat` / `game.bat` / `idle.bat` | 切换状态 |
+| `set_state.bat work` | 通用入口 |
+| `status.bat` | 查看服务器端门牌状态 |
+
+先改 `wifi/set_state.bat` 和 `status.bat` 里的：
+
+```bat
+set "SERVER=http://192.168.10.11:8788"
+set "TOKEN=change-this-door-sign-token"
+```
+
+状态切换只改服务器；门牌在下一次唤醒时生效（或按 IO5 立即刷新）。
+
+## 10. 功耗
+
+| 轮询 | 估算 | 2400mAh 续航 |
+|---|---|---|
+| 10 分钟 | 20~40 mAh/天 | 约 2~3 个月 |
+| 15 分钟 | 13~27 mAh/天 | 约 2.5~5 个月 |
+| 30 分钟 | 7~14 mAh/天 | 约 5~9 个月 |
+
+- 不再下载 30KB 图片，每次唤醒只取一个小 JSON；
+- 电量一天读一次；
+- 状态不变不刷屏；
+- 4.2 寸三色全刷约 15~25 秒；
+- 深睡底电流仍需实测（LDO/TP4054 静态电流 + 屏幕 hibernate）。
+
+## 11. 常见问题
+
+| 现象 | 处理 |
+|---|---|
+| manifest 401 | `DOOR_SIGN_TOKEN` 和服务器不一致，或服务器还是旧版 |
+| 服务器页面没有「门牌」 | 当前账号不是超级管理员 |
+| 状态不变但想立即刷新 | 按 IO5 |
+| 电量一直不变 | 正常：每 24 小时采样一次；重启会立即采样 |
+| 红框不消失 | 下一次日采样电量恢复到 20% 以上才会重画 |
+| OTA 不触发 | 服务器版本号没有大于 `FIRMWARE_VERSION`，或电量 <30% |
+| 烧录后进下载模式 | 松开 BOOT，按 RST；不要按住 BOOT 上电 |
+| 刷新很慢 | 4.2 寸三色全刷约 15~25 秒，属正常 |

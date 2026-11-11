@@ -1,0 +1,60 @@
+# 小P家事板（HomeHub）容器编排（仓库根目录 / 部署根目录）
+#
+# 目录结构（详见 README「Docker 部署」）：
+#   docker-compose.yml       ← 本文件
+#   config.json              ← 自己创建
+#   data/                    ← 数据库与 sidecar 状态
+#   node_modules/            ← 宿主机依赖目录（首次启动自动 npm ci）
+#   homehub_server/          ← 应用代码（src / public / Dockerfile / sgcc_fetcher）
+#
+# 使用方式：
+#   cd /vol1/1000/Docker/homehub
+#   cp homehub_server/config.example.json config.json   # 填账号与密钥
+#   mkdir -p data
+#   sudo docker compose up -d --build
+#
+# 如果你把 docker-compose.yml 放在 homehub_server/ 目录内，请改用
+# homehub_server/docker-compose.yml。
+
+name: homehub
+
+services:
+  homehub:
+    build: ./homehub_server
+    container_name: homehub
+    working_dir: /app
+    restart: unless-stopped
+    ports:
+      - "8788:8788"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8788
+      - TZ=Asia/Shanghai
+      - SGCC_FETCHER_URL=http://sgcc-fetcher:8789
+      - SGCC_FETCHER_TOKEN=${SGCC_FETCHER_TOKEN:-homehub-sgcc-local}
+      - ELECTRICITY_REFRESH_HOURS=12
+    depends_on:
+      - sgcc-fetcher
+    volumes:
+      - ./homehub_server:/app
+      - ./data:/app/data
+      - ./node_modules:/app/node_modules
+      - ./config.json:/app/config.json:ro
+    # Chromium 需要较大的 /dev/shm，默认 64MB 会崩
+    shm_size: 512mb
+    command: >
+      sh -c "test -d node_modules/.bin || npm ci;
+             exec node --no-warnings=ExperimentalWarning src/server.js"
+
+  sgcc-fetcher:
+    build: ./homehub_server/sgcc_fetcher
+    container_name: homehub-sgcc-fetcher
+    restart: unless-stopped
+    environment:
+      - SGCC_FETCHER_TOKEN=${SGCC_FETCHER_TOKEN:-homehub-sgcc-local}
+      - SGCC_STATE_DIR=/data
+      - TZ=Asia/Shanghai
+    volumes:
+      - ./data/sgcc:/data
+    expose:
+      - "8789"

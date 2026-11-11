@@ -1,4 +1,14 @@
-# 小P家事板（HomeHub）容器编排
+# 小P家事板（HomeHub）容器编排（应用目录内布局）
+#
+# 仅当你把本文件放在 homehub_server/ 目录内时使用：
+#   homehub_server/
+#   ├── docker-compose.yml   ← 本文件
+#   ├── Dockerfile
+#   ├── src/ public/ assets/
+#   └── sgcc_fetcher/
+#
+# 如果 compose 放在仓库根目录（homehub_server 的上一级），请使用仓库根目录的
+# docker-compose.yml，它会把 ./homehub_server 挂载到容器的 /app。
 #
 # 使用方式：
 #   cp config.example.json config.json   # 填账号与密钥
@@ -6,7 +16,7 @@
 #   sudo docker compose up -d --build
 #
 # 说明：
-#   - 仓库根目录即部署目录，代码通过 .:/app 挂载，改代码后 restart 即生效
+#   - 代码通过 .:/app 挂载，改代码后 restart 即生效
 #   - node_modules 放在命名卷里，不污染宿主机目录（首次启动自动 npm ci）
 #   - data/ 存放 SQLite 数据库；config.json 含密钥，二者都不进 Git
 
