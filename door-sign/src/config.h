@@ -26,7 +26,7 @@
 #define DOOR_SIGN_TOKEN "change-this-door-sign-token"
 
 // 当前固件版本：每次上传新固件时 +1，并和服务器上的版本号保持一致。
-#define FIRMWARE_VERSION 1
+#define FIRMWARE_VERSION 2
 
 // 服务器不可达时的兜底轮询间隔；正常以服务器返回的 pollSeconds 为准。
 #define POLL_MINUTES 10
@@ -40,8 +40,12 @@
 // IO5：立即刷新按键（低电平唤醒）
 #define BUTTON_PIN 5
 
-// 低于这个电量：屏幕四周画一圈红色边框
+// 低于这个电量：状态图白色背景变成红色
 #define BATTERY_LOW_PERCENT 15
+
+// 电量自动采样间隔（秒）。默认 24 小时自动采一次；
+// 按 IO5 按键唤醒时会强制立即采样并上报服务器。
+#define BATTERY_SAMPLE_INTERVAL_SECONDS 86400
 
 // 低于这个电量：跳过 OTA，避免升级中途掉电
 #define OTA_MIN_BATTERY_PERCENT 30

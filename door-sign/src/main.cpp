@@ -242,19 +242,21 @@ static bool performOta(const Manifest &manifest, uint8_t batteryPct) {
     return false;
 }
 
-static void applyRedBorder() {
-    const int width = 400;
-    const int height = 300;
-    const int thickness = 6;
+static void applyLowBatteryBackground() {
     const size_t planeBytes = 15000;
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
-            if (x >= thickness && x < width - thickness && y >= thickness && y < height - thickness) continue;
-            size_t index = (size_t)y * (width / 8) + (x / 8);
-            uint8_t mask = 0x80 >> (x % 8);
-            g_frame[index] |= mask;             // 黑白层：白色
-            g_frame[planeBytes + index] &= ~mask; // 红层：红色
+    // 左上角是状态图背景。白底图直接把白色改成红色；
+    // 黑底图先反色，让背景变白、文字变黑，再把背景改成红色。
+    bool whiteBackground = (g_frame[0] & 0x80) != 0;
+    if (!whiteBackground) {
+        for (size_t i = 0; i < planeBytes; i++) {
+            g_frame[i] = (uint8_t)~g_frame[i];
         }
+    }
+    for (size_t i = 0; i < planeBytes; i++) {
+        // 黑白层为 1 的像素是白色/已有红色；把红层清 0 即变红。
+        // 黑白层为 0 的黑色文字和图标保持原样。
+        uint8_t white = g_frame[i];
+        g_frame[planeBytes + i] &= ~white;
     }
 }
 
@@ -269,7 +271,7 @@ static void drawFrame(const uint8_t *source) {
     memcpy(g_frame, source, sizeof(g_frame));
     bool lowBattery = g_lastBatteryPct < BATTERY_LOW_PERCENT;
     if (lowBattery) {
-        applyRedBorder();
+        applyLowBatteryBackground();
     }
     g_lastLowBattery = lowBattery;
     g_hasImage = true;
@@ -300,7 +302,9 @@ static void sleepNow(uint32_t seconds) {
     g_batteryElapsedSeconds += seconds;
     logPrintf("[sleep] %lu seconds (battery sample in %lu s)\n",
               (unsigned long)seconds,
-              (unsigned long)(g_batteryElapsedSeconds >= 86400UL ? 0 : 86400UL - g_batteryElapsedSeconds));
+              (unsigned long)(g_batteryElapsedSeconds >= BATTERY_SAMPLE_INTERVAL_SECONDS
+                                 ? 0
+                                 : BATTERY_SAMPLE_INTERVAL_SECONDS - g_batteryElapsedSeconds));
 #if DEBUG_STAY_AWAKE
     logPrintf("[sleep] DEBUG_STAY_AWAKE, staying awake\n");
     while (true) delay(1000);
@@ -324,11 +328,14 @@ void setup() {
 
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
     bool buttonWake = (cause == ESP_SLEEP_WAKEUP_GPIO);
+    bool powerWake = (cause == ESP_SLEEP_WAKEUP_UNDEFINED);
     resetRtcStateIfNeeded();
     logPrintf("\n[door] boot version=%d wake=%s\n", FIRMWARE_VERSION,
               buttonWake ? "button" : (cause == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "power"));
 
-    bool readBatteryNow = (g_lastBatteryMv == 0) || (g_batteryElapsedSeconds >= 86400UL);
+    bool readBatteryNow = (g_lastBatteryMv == 0) ||
+                          (g_batteryElapsedSeconds >= BATTERY_SAMPLE_INTERVAL_SECONDS) ||
+                          buttonWake || powerWake;
     uint32_t batteryMv = g_lastBatteryMv;
     if (readBatteryNow) {
         batteryMv = readBatteryMv();
