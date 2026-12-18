@@ -333,6 +333,20 @@ test("user page has a dedicated narrow mobile layout", () => {
   assert.match(css, /\.mcp-config pre \{[\s\S]*max-width: 100%;[\s\S]*overscroll-behavior-inline: contain;/);
 });
 
+test("user page cards each sit on an explicit grid area and forms never overflow", () => {
+  const css = fs.readFileSync(path.join(publicDir, "styles.css"), "utf8");
+  assert.match(css, /\.user-layout > \.registration-invites-card \{ grid-area: invites; \}/);
+  assert.match(css, /\.user-layout > \.push-settings-card \{ grid-area: push; \}/);
+  assert.match(css, /"system system"/);
+  assert.match(css, /\.ai-settings-form \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); gap: 14px; \}/);
+  assert.match(css, /\.ai-settings-form input, \.token-form input, \.push-settings-form input, \.display-name-form input,/);
+  const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
+  const layout = html.slice(html.indexOf('id="userLayout"'), html.indexOf('data-view-panel="fitness"'));
+  for (const cls of ["account-card", "household-card", "electricity-settings-card", "system-ai-settings-card", "registration-invites-card", "personal-ai-settings-card", "push-settings-card", "token-card", "collection"]) {
+    assert.ok(layout.includes(cls), `user layout should contain ${cls}`);
+  }
+});
+
 test("agent markdown tables stay inside assistant surfaces and scroll internally", () => {
   const css = fs.readFileSync(path.join(publicDir, "styles.css"), "utf8");
   assert.match(css, /\.quick-agent-messages \.agent-message \{ max-width: 92%; \}/);

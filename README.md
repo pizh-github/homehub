@@ -251,6 +251,7 @@ Database: /app/data/homehub.sqlite
 
 ### 推送通知（MagicPush）
 
+- 推送联动使用开源自托管推送服务 [MagicPush](https://github.com/magiccode1412/magicpush)（支持邮件、微信服务号、Bark 等渠道）。用户页「推送通知」卡片里也附有介绍和 GitHub 链接。
 - 「用户 → 推送通知」填写推送地址与推送令牌：地址形如 `http://192.168.10.11:818/api/push/{token}`（`{token}` 为占位符，会被替换为令牌），令牌为 MagicPush「接口管理」里对应推送接口的令牌。
 - 保存后点击「发送测试消息」可直接验证；测试消息标题为「小P家事板 · 推送测试」。
 - 令牌使用 `credentialEncryptionKey`（AES-256-GCM）加密保存，页面不回显；每个账号只能绑定自己的推送接口。

@@ -1096,6 +1096,7 @@ body.voice-recording-open { overflow: hidden; }
     "account household"
     "electricity electricity"
     "personal personal"
+    "push push"
     "token token";
 }
 .user-layout.is-admin {
@@ -1103,7 +1104,10 @@ body.voice-recording-open { overflow: hidden; }
     "account household"
     "users users"
     "electricity electricity"
-    "system personal"
+    "system system"
+    "invites invites"
+    "personal personal"
+    "push push"
     "token token";
 }
 .user-layout > .account-card { grid-area: account; }
@@ -1111,9 +1115,13 @@ body.voice-recording-open { overflow: hidden; }
 .user-layout > .electricity-settings-card { grid-area: electricity; }
 .user-layout > .collection { grid-area: users; }
 .user-layout > .system-ai-settings-card { grid-area: system; }
+.user-layout > .registration-invites-card { grid-area: invites; }
 .user-layout > .personal-ai-settings-card { grid-area: personal; }
+.user-layout > .push-settings-card { grid-area: push; }
 .user-layout > .token-card { grid-area: token; }
-.ai-settings-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.ai-settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ai-settings-form input, .token-form input, .push-settings-form input, .display-name-form input,
+.electricity-settings-form input, .electricity-settings-form select { width: 100%; min-width: 0; }
 .ai-settings-form .ai-base-url { grid-column: 1 / -1; }
 .ai-settings-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 10px; }
 .ai-settings-actions button { min-width: 130px; }
@@ -1214,10 +1222,10 @@ body.voice-recording-open { overflow: hidden; }
 @media (max-width: 960px) {
   .user-layout {
     grid-template-columns: 1fr;
-    grid-template-areas: "account" "household" "electricity" "personal" "token";
+    grid-template-areas: "account" "household" "electricity" "personal" "push" "token";
   }
   .user-layout.is-admin {
-    grid-template-areas: "account" "household" "users" "electricity" "system" "personal" "token";
+    grid-template-areas: "account" "household" "users" "electricity" "system" "invites" "personal" "push" "token";
   }
   .agent-layout { grid-template-columns: 1fr; min-height: 0; }
   .conversation-panel { max-height: 230px; overflow-y: auto; }

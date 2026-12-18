@@ -673,6 +673,13 @@
           <section id="pushSettingsCard" class="panel push-settings-card">
             <div class="section-head"><h2>推送通知</h2><span id="pushSettingsState" class="muted">未配置</span></div>
             <p id="pushSettingsHint" class="muted">绑定 NAS 上 MagicPush 的推送接口后，家庭消息可以推送到你的邮箱或微信。推送令牌只加密保存在本机。</p>
+            <div class="ai-provider-guide push-provider-guide">
+              <div>
+                <strong>什么是 MagicPush？</strong>
+                <span>一款可自托管在 NAS 上的消息推送中转服务，支持邮件、微信服务号、Bark、飞书等多种渠道。在 MagicPush 后台创建推送接口并绑定渠道后，把接口地址和令牌填到下方即可。</span>
+              </div>
+              <a href="https://github.com/magiccode1412/magicpush" target="_blank" rel="noopener noreferrer">MagicPush GitHub ↗</a>
+            </div>
             <form id="pushSettingsForm" class="push-settings-form" autocomplete="off">
               <label class="push-url-field">推送地址
                 <input name="pushUrl" type="url" maxlength="300" placeholder="http://192.168.10.11:818/api/push/{token}" required>
