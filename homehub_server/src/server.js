@@ -144,6 +144,7 @@ const agentService = createAgentService({
   db,
   foodService,
   fitnessService,
+  menuService,
   timezone: config.timezone,
   resolveRuntime: (userId) => aiSettingsService.resolveRuntime(userId),
   consumeInput: agentQuotaService.consumeInput,

@@ -5,9 +5,11 @@ const OpenAI = require("openai").default;
 const { localDateKey } = require("./domain");
 const { agentToolDefinitions: foodToolDefinitions } = require("./foodTools");
 const { agentToolDefinitions: fitnessToolDefinitions } = require("./fitnessTools");
+const { agentToolDefinitions: menuToolDefinitions } = require("./menuTools");
 
-const toolDefinitions = [...foodToolDefinitions, ...fitnessToolDefinitions];
+const toolDefinitions = [...foodToolDefinitions, ...fitnessToolDefinitions, ...menuToolDefinitions];
 const FITNESS_TOOL_NAMES = new Set(fitnessToolDefinitions.map((tool) => tool.name));
+const MENU_TOOL_NAMES = new Set(menuToolDefinitions.map((tool) => tool.name));
 
 const PENDING_TTL_MS = 5 * 60 * 1000;
 const THINK_OPEN_TAG = "<think>";
@@ -60,7 +62,19 @@ function toolDisplayName(name) {
     get_items: "获取物品详情",
     create_items: "新增物品",
     update_items: "修改物品",
-    delete_items: "删除物品"
+    delete_items: "删除物品",
+    get_menu_day: "查看点菜板",
+    list_menu_dishes: "查询菜品",
+    list_menu_chef_duties: "查询大厨当值",
+    create_menu_dish: "新增菜品",
+    update_menu_dish: "修改菜品",
+    archive_menu_dish: "删除菜品",
+    add_menu_orders: "点菜",
+    remove_menu_orders: "取消点菜",
+    update_menu_order_note: "修改点单备注",
+    set_menu_meal_title: "设置菜单标题",
+    set_menu_chef_duties: "认领大厨",
+    cancel_menu_chef_duty: "取消大厨当值"
   };
   return labels[name] || "处理物品";
 }
@@ -125,7 +139,7 @@ function summarizeActions(actions) {
   }).join("、");
 }
 
-function createAgentService({ db, foodService, fitnessService = null, timezone = "Asia/Shanghai", resolveRuntime, resolveHouseholdId = (userId) => userId, consumeInput, getQuota, apiKey, model, baseURL, client, clientFactory }) {
+function createAgentService({ db, foodService, fitnessService = null, menuService = null, timezone = "Asia/Shanghai", resolveRuntime, resolveHouseholdId = (userId) => userId, consumeInput, getQuota, apiKey, model, baseURL, client, clientFactory }) {
   function householdIdFor(userId) {
     return resolveHouseholdId(userId);
   }
@@ -273,6 +287,7 @@ function createAgentService({ db, foodService, fitnessService = null, timezone =
       return { pendingAction: createPendingAction(userId, conversationId, actions, resume) };
     }
     if (FITNESS_TOOL_NAMES.has(name)) return executeFitnessTool(userId, name, args);
+    if (MENU_TOOL_NAMES.has(name)) return executeMenuTool(userId, name, args);
     throw new Error("unsupported agent tool");
   }
 
@@ -306,6 +321,67 @@ function createAgentService({ db, foodService, fitnessService = null, timezone =
     throw new Error("unsupported agent tool");
   }
 
+  async function executeMenuTool(userId, name, args = {}) {
+    if (!menuService) throw new Error("menu tools are not available");
+    const householdId = householdIdFor(userId);
+    if (name === "get_menu_day") return menuService.getDay(householdId, args?.date);
+    if (name === "list_menu_dishes") return { dishes: menuService.listDishes(householdId, args || {}) };
+    if (name === "list_menu_chef_duties") return { duties: menuService.myChefDuties(userId) };
+    if (name === "create_menu_dish") return { status: "executed", dish: await menuService.createDish(householdId, userId, args || {}) };
+    if (name === "update_menu_dish") {
+      if (!args?.id) throw new Error("id is required");
+      return { status: "executed", dish: await menuService.updateDish(householdId, userId, args.id, args.patch || {}) };
+    }
+    if (name === "archive_menu_dish") {
+      if (!args?.id) throw new Error("id is required");
+      return { status: "executed", ...(await menuService.archiveDish(householdId, userId, args.id)) };
+    }
+    if (name === "add_menu_orders") {
+      return {
+        status: "executed",
+        ...(await menuService.addOrder(householdId, userId, {
+          dishIds: args?.dishIds,
+          mealType: args?.mealType,
+          date: args?.date
+        }))
+      };
+    }
+    if (name === "remove_menu_orders") {
+      const orderIds = Array.isArray(args?.orderIds) ? args.orderIds : [];
+      if (!orderIds.length) throw new Error("orderIds are required");
+      const removedOrderIds = [];
+      const failed = [];
+      let firstError = null;
+      for (const orderId of orderIds) {
+        try {
+          await menuService.deleteOrder(householdId, userId, orderId);
+          removedOrderIds.push(Number(orderId));
+        } catch (error) {
+          if (!firstError) firstError = error;
+          failed.push({ orderId: Number(orderId), message: error.message });
+        }
+      }
+      if (!removedOrderIds.length && firstError) throw firstError;
+      return { status: "executed", removedCount: removedOrderIds.length, removedOrderIds, failed };
+    }
+    if (name === "update_menu_order_note") {
+      if (!args?.orderId) throw new Error("orderId is required");
+      return { status: "executed", ...(await menuService.updateOrderNote(householdId, userId, args.orderId, args.note ?? "")) };
+    }
+    if (name === "set_menu_meal_title") {
+      if (!args?.date) throw new Error("date is required");
+      return { status: "executed", ...(await menuService.setMealTitle(householdId, userId, args.date, args.mealType, args.title ?? "")) };
+    }
+    if (name === "set_menu_chef_duties") {
+      return { status: "executed", ...(await menuService.setChefDuties(householdId, userId, args || {})) };
+    }
+    if (name === "cancel_menu_chef_duty") {
+      if (!args?.dutyId) throw new Error("dutyId is required");
+      return { status: "executed", ...(await menuService.cancelChefDuty(householdId, userId, args.dutyId)) };
+    }
+    throw new Error("unsupported agent tool");
+  }
+
   function toolError(error) {
     return {
       status: "error",
@@ -314,22 +390,22 @@ function createAgentService({ db, foodService, fitnessService = null, timezone =
     };
   }
 
-  function processToolCalls(userId, conversationId, calls, resumeForCall = () => null) {
-    return calls.map((call) => {
+  async function processToolCalls(userId, conversationId, calls, resumeForCall = () => null) {
+    const handled = [];
+    for (const call of calls) {
       try {
-        return {
-          ...call,
-          result: executeTool(userId, conversationId, call.name, call.arguments, resumeForCall(call))
-        };
+        const result = await executeTool(userId, conversationId, call.name, call.arguments, resumeForCall(call));
+        handled.push({ ...call, result });
       } catch (error) {
-        return { ...call, result: toolError(error) };
+        handled.push({ ...call, result: toolError(error) });
       }
-    });
+    }
+    return handled;
   }
 
   function instructions() {
     const today = localDateKey(timezone);
-    return `你是小P家事板家庭有效期物品管理助手。今天是 ${today}，时区 ${timezone}。回答简洁、明确。使用 YYYY-MM-DD 展示最终日期。使用 *_items 工具管理物品。\n` +
+    return `你是小P家事板家庭助手，可以管理家庭有效期物品、健身训练和点菜菜单。今天是 ${today}，时区 ${timezone}。回答简洁、明确。使用 YYYY-MM-DD 展示最终日期。使用 *_items 工具管理物品。\n` +
       "查询、修改或删除前先列出物品并使用准确 ID；同名匹配多项时必须结合地点追问。" +
       "调用 list_items 时优先使用 keyword、category、location、status、expiresFrom 或 expiresTo 缩小范围；结果 hasMore 为 true 时按需使用 offset 继续查询。" +
       `当用户表达添加、新购、刚买、采购、带回等新增语义时，只要物品名称明确且到期信息足够就直接调用 create_items，不要先询问用户确认。对于食品，若未提供日期，把 startDate 设为今天 ${today}，根据名称、品类和常见储存条件选择偏保守且合理的 shelfLifeDays。` +
@@ -342,7 +418,11 @@ function createAgentService({ db, foodService, fitnessService = null, timezone =
       "不要声称操作成功，除非工具结果明确显示 status 为 executed。不要重复提交同一批变更。" +
       "你也可以管理健身板块：list_fitness_exercises 查看训练项目，create_fitness_exercise 新建项目，update_fitness_exercise 按准确 ID 部分更新（格式 { id, patch }，patch 只填要改的字段），plan_workout_day 预约未来某天训练，unplan_workout_day 取消预约，get_fitness_overview、get_fitness_day、list_fitness_history 查看今日状态、某天详情与历史。" +
       "健身项目 type 取 anaerobic（无氧，使用 sets、reps、weightKg、weightMode）或 aerobic（有氧，使用 defaultDurationMin、defaultDistanceKm、defaultIncline）；priorityWeight 只允许 0.5、1、1.5、2。日期一律 YYYY-MM-DD，预约只能针对未来日期。" +
-      "开始训练、组打卡、有氧打卡和结束训练不能通过工具执行，必须由用户本人在健身页面完成；用户提出这类要求时说明原因即可。";
+      "开始训练、组打卡、有氧打卡和结束训练不能通过工具执行，必须由用户本人在健身页面完成；用户提出这类要求时说明原因即可。" +
+      "你也可以管理点菜板块：get_menu_day 查看某天四个餐次（早餐/午餐/晚餐/夜宵）的菜单标题、当值大厨和已点菜品，list_menu_dishes 查询菜品库，list_menu_chef_duties 查看自己的大厨当值，create_menu_dish 新增菜品，update_menu_dish 按准确 ID 部分更新（格式 { id, patch }，patch 只填要改的字段），archive_menu_dish 删除菜品。" +
+      "点菜时先通过 list_menu_dishes 按名称找到准确菜品 ID，再调用 add_menu_orders（可一次点多道）；mealType 必填（breakfast/lunch/dinner/supper），date 省略时为今天；用户没有说明哪一餐或哪一天时先追问，不要替用户猜测。菜品库没有的菜可以先 create_menu_dish 再点。" +
+      "remove_menu_orders 按 get_menu_day 返回的 orderId 取消点菜；update_menu_order_note 只能修改自己点单的备注；set_menu_meal_title 给某餐菜单起标题；set_menu_chef_duties 认领今天及未来日期的大厨当值，cancel_menu_chef_duty 取消自己的当值。大厨会收到点菜推送，点菜成功后简要转述点了什么、哪一餐。" +
+      "菜品图片上传无法通过工具执行，需要用户在点菜页面完成。";
   }
 
   function sanitizeChatHistory(messages) {
@@ -394,7 +474,7 @@ function createAgentService({ db, foodService, fitnessService = null, timezone =
       const calls = (choice.tool_calls || []).map((call) => ({ id: call.id, name: call.function.name, arguments: JSON.parse(call.function.arguments || "{}") }));
       if (!calls.length) return { text: choice.content || "操作已处理。", events };
       saveProtocolMessage(conversationId, "chat", "assistant", choice);
-      const handled = processToolCalls(userId, conversationId, calls, () => ({ protocol: "chat", messages }));
+      const handled = await processToolCalls(userId, conversationId, calls, () => ({ protocol: "chat", messages }));
       events.push(...handled.map((call) => call.result));
       if (handled.some((call) => call.result.pendingAction)) return { text: "", events };
       for (const call of handled) {
@@ -436,7 +516,7 @@ function createAgentService({ db, foodService, fitnessService = null, timezone =
       for (const call of calls) {
         emit({ type: "tool_start", id: call.id, name: call.name, label: toolDisplayName(call.name) });
       }
-      const handled = processToolCalls(userId, conversationId, calls, () => ({ protocol: "chat", messages }));
+      const handled = await processToolCalls(userId, conversationId, calls, () => ({ protocol: "chat", messages }));
       events.push(...handled.map((call) => call.result));
       for (const call of handled) {
         const status = call.result.pendingAction ? "waiting_confirmation" : call.result.status === "error" ? "error" : "completed";

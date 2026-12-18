@@ -5,6 +5,8 @@ const assert = require("node:assert/strict");
 const { createAgentService, toolDefinitions } = require("../src/agent");
 const { createFoodService } = require("../src/foods");
 const { createFitnessService } = require("../src/fitness");
+const { createMenuService } = require("../src/menu");
+const { addDays, localDateKey } = require("../src/domain");
 const { createAiSettingsService } = require("../src/aiSettings");
 const { createTestDatabase } = require("./helpers");
 
@@ -54,6 +56,98 @@ test("agent fitness tools are unavailable when no fitness service is wired", () 
   const db = createTestDatabase();
   const agent = createAgentService({ db, foodService: createFoodService({ db }) });
   assert.throws(() => agent.executeTool(1, "conv", "list_fitness_exercises", {}), /not available/);
+});
+
+test("agent menu tools manage dishes, orders and chef duties for the household", async () => {
+  const db = createTestDatabase();
+  const menu = createMenuService({ db, timezone: "Asia/Shanghai" });
+  const agent = createAgentService({ db, foodService: createFoodService({ db }), menuService: menu });
+  const names = toolDefinitions.map((tool) => tool.name);
+  for (const name of ["get_menu_day", "list_menu_dishes", "list_menu_chef_duties", "create_menu_dish", "add_menu_orders", "remove_menu_orders"]) {
+    assert.ok(names.includes(name), `${name} should be exposed`);
+  }
+  const conversation = agent.createConversation(1);
+  const today = localDateKey("Asia/Shanghai");
+
+  const created = await agent.executeTool(1, conversation.id, "create_menu_dish", { name: "红烧肉", category: "荤菜", description: "多放冰糖" });
+  assert.equal(created.status, "executed");
+  assert.equal(created.dish.name, "红烧肉");
+
+  const listed = await agent.executeTool(1, conversation.id, "list_menu_dishes", { keyword: "红烧" });
+  assert.equal(listed.dishes.length, 1);
+
+  const ordered = await agent.executeTool(1, conversation.id, "add_menu_orders", { dishIds: [created.dish.id], mealType: "dinner" });
+  assert.equal(ordered.status, "executed");
+  assert.equal(ordered.count, 1);
+
+  await assert.rejects(
+    () => agent.executeTool(1, conversation.id, "add_menu_orders", { dishIds: [created.dish.id], mealType: "dinner" }),
+    /已经点过/
+  );
+
+  const day = await agent.executeTool(1, conversation.id, "get_menu_day", {});
+  const dinner = day.meals.find((meal) => meal.mealType === "dinner");
+  assert.equal(dinner.orders[0].count, 1);
+  assert.equal(dinner.orders[0].name, "红烧肉");
+  const orderId = dinner.orders[0].items[0].orderId;
+
+  const titled = await agent.executeTool(1, conversation.id, "set_menu_meal_title", { date: today, mealType: "dinner", title: "周末家宴" });
+  assert.equal(titled.title, "周末家宴");
+
+  const duty = await agent.executeTool(1, conversation.id, "set_menu_chef_duties", { startDate: addDays(today, 1), endDate: addDays(today, 2), mealTypes: ["dinner", "lunch"] });
+  assert.equal(duty.status, "executed");
+  const duties = await agent.executeTool(1, conversation.id, "list_menu_chef_duties", {});
+  assert.equal(duties.duties.length, 2);
+
+  await assert.rejects(
+    () => agent.executeTool(1, conversation.id, "set_menu_chef_duties", { startDate: addDays(today, -1), endDate: today, mealTypes: ["dinner"] }),
+    /开始日期不能早于今天/
+  );
+
+  const removed = await agent.executeTool(1, conversation.id, "remove_menu_orders", { orderIds: [orderId] });
+  assert.equal(removed.status, "executed");
+  assert.equal(removed.removedCount, 1);
+
+  await assert.rejects(
+    () => agent.executeTool(1, conversation.id, "remove_menu_orders", { orderIds: [orderId] }),
+    (error) => {
+      assert.equal(error.statusCode, 404);
+      assert.match(error.message, /点单不存在/);
+      return true;
+    }
+  );
+});
+
+test("agent menu tools are unavailable when no menu service is wired", async () => {
+  const db = createTestDatabase();
+  const agent = createAgentService({ db, foodService: createFoodService({ db }) });
+  await assert.rejects(() => agent.executeTool(1, "conv", "list_menu_dishes", {}), /not available/);
+});
+
+test("agent chat loop places a menu order through the async tool path", async () => {
+  const db = createTestDatabase();
+  const menu = createMenuService({ db, timezone: "Asia/Shanghai" });
+  const dish = await menu.createDish(1, 1, { name: "清蒸鲈鱼", category: "荤菜" });
+  let call = 0;
+  const client = { chat: { completions: { create: async (request) => {
+    call += 1;
+    if (call === 1) {
+      assert.match(request.messages[0].content, /先通过 list_menu_dishes 按名称找到准确菜品 ID/);
+      assert.match(request.messages[0].content, /mealType 必填/);
+      return { choices: [{ message: { role: "assistant", content: null, tool_calls: [{
+        id: "order-1", type: "function", function: { name: "add_menu_orders", arguments: JSON.stringify({ dishIds: [dish.id], mealType: "dinner" }) }
+      }] } }] };
+    }
+    assert.equal(request.messages.at(-1).role, "tool");
+    assert.match(request.messages.at(-1).content, /"status":"executed"/);
+    return { choices: [{ message: { role: "assistant", content: "已把清蒸鲈鱼加进今晚的菜单。" } }] };
+  } } } };
+  const agent = createAgentService({ db, foodService: createFoodService({ db }), menuService: menu, client, model: "test", baseURL: "https://compatible.example/v1" });
+  const conversation = agent.createConversation(1);
+  const result = await agent.sendMessage(1, conversation.id, "今晚点个清蒸鲈鱼");
+  assert.match(result.message.content, /清蒸鲈鱼/);
+  const day = menu.getDay(1);
+  assert.equal(day.meals.find((meal) => meal.mealType === "dinner").orders[0].name, "清蒸鲈鱼");
 });
 
 test("agent food tools resolve a member account to its shared household", () => {
@@ -380,9 +474,15 @@ test("agent list_items exposes filters and returns a paginated subset", () => {
 
 test("agent exposes shared batch CRUD schemas and partial update rules", () => {
   assert.deepEqual(toolDefinitions.slice(0, 5).map((tool) => tool.name), ["list_items", "get_items", "create_items", "update_items", "delete_items"]);
-  assert.deepEqual(toolDefinitions.slice(5).map((tool) => tool.name), [
+  assert.deepEqual(toolDefinitions.slice(5, 13).map((tool) => tool.name), [
     "list_fitness_exercises", "get_fitness_day", "get_fitness_overview", "list_fitness_history",
     "create_fitness_exercise", "update_fitness_exercise", "plan_workout_day", "unplan_workout_day"
+  ]);
+  assert.deepEqual(toolDefinitions.slice(13).map((tool) => tool.name), [
+    "get_menu_day", "list_menu_dishes", "list_menu_chef_duties",
+    "create_menu_dish", "update_menu_dish", "archive_menu_dish",
+    "add_menu_orders", "remove_menu_orders", "update_menu_order_note",
+    "set_menu_meal_title", "set_menu_chef_duties", "cancel_menu_chef_duty"
   ]);
   const create = toolDefinitions.find((tool) => tool.name === "create_items");
   const update = toolDefinitions.find((tool) => tool.name === "update_items");

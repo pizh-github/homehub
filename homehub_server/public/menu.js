@@ -192,9 +192,14 @@
   function orderGroupHtml(group) {
     const items = group.items.map((item) => {
       const mine = item.userId === state.currentUserId;
-      const noteHtml = item.note
-        ? `<span class="menu-order-note" data-note-order="${item.orderId}" data-note-user="${item.userId}" title="${mine ? "点击修改备注" : escapeHtml(item.note)}">（${escapeHtml(item.note)}）</span>`
-        : (mine ? `<span class="menu-order-note menu-order-note-add" data-note-order="${item.orderId}" data-note-user="${item.userId}">+备注</span>` : "");
+      let noteHtml = "";
+      if (mine) {
+        noteHtml = item.note
+          ? `<button type="button" class="menu-note-button" data-note-order="${item.orderId}" data-note-user="${item.userId}" data-note-text="${escapeHtml(item.note)}" title="点击修改备注">📝 ${escapeHtml(item.note)}</button>`
+          : `<button type="button" class="menu-note-button menu-note-button-empty" data-note-order="${item.orderId}" data-note-user="${item.userId}" data-note-text="" title="添加备注，让大厨知道你的口味">＋ 备注</button>`;
+      } else if (item.note) {
+        noteHtml = `<span class="menu-note-chip" title="${escapeHtml(item.note)}">📝 ${escapeHtml(item.note)}</span>`;
+      }
       return `<div class="menu-order-item">
         <span class="menu-order-user">${escapeHtml(item.displayName)}${noteHtml}</span>
         <button type="button" class="icon-button menu-order-delete" data-order-delete="${item.orderId}" aria-label="删除${escapeHtml(item.displayName)}的点单">✕</button>
@@ -296,7 +301,10 @@
     const preview = $("#menuDishImagePreview");
     const placeholder = $("#menuDishImagePlaceholder");
     const removeButton = $("#menuDishImageRemove");
+    const uploadLabel = $("#menuDishImageAction");
     const dish = state.editorDish;
+    const hasImage = Boolean(state.editorFile || dish?.imageId);
+    if (uploadLabel) uploadLabel.textContent = hasImage ? "更换图片" : "上传图片";
     if (state.editorFile) {
       preview.src = URL.createObjectURL(state.editorFile);
       preview.classList.remove("hidden");
@@ -527,6 +535,7 @@
       state.editorFile = null;
       $("#menuDishImageInput").value = "";
       renderEditorImage();
+      toast("已移除待上传的图片");
       return;
     }
     const dish = state.editorDish;
@@ -614,10 +623,13 @@
   function bindNoteEditClick(target) {
     const orderId = target.dataset.noteOrder;
     if (target.dataset.noteUser !== String(state.currentUserId)) return;
-    if (target.querySelector("input")) return;
-    const current = target.textContent.replace(/^（|）$|^\+备注$/g, "");
-    target.innerHTML = `<input class="menu-note-input" maxlength="60" value="${escapeHtml(current)}" placeholder="备注：少辣、多放醋…">`;
-    const input = target.querySelector("input");
+    if ($(".menu-note-input")) return;
+    const input = document.createElement("input");
+    input.className = "menu-note-input";
+    input.maxLength = 60;
+    input.value = target.dataset.noteText || "";
+    input.placeholder = "备注：少辣、多放醋…";
+    target.replaceWith(input);
     input.focus();
     let finished = false;
     const finish = async (persist) => {
