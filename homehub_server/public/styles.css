@@ -46,7 +46,7 @@ button { appearance: none; cursor: pointer; }
 .brand { display: flex; align-items: center; gap: 11px; color: inherit; text-decoration: none; white-space: nowrap; }
 .brand-mark {
   width: 42px; height: 42px; display: grid; place-items: center; border-radius: 14px;
-  color: #fff; background: var(--green); font-weight: 800; font-size: 20px;
+  color: #fff; background: var(--green); font-weight: 800; font-size: 22px;
 }
 .brand strong { display: block; font-size: 19px; letter-spacing: 0; }
 .brand small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
@@ -712,7 +712,7 @@ body.modal-open { overflow: hidden; }
     backdrop-filter: none;
   }
   .brand { gap: 9px; }
-  .brand-mark { width: 40px; height: 40px; border-radius: 13px; font-size: 19px; }
+  .brand-mark { width: 40px; height: 40px; border-radius: 13px; font-size: 21px; }
   .brand strong { font-size: 18px; }
   .brand small { display: none; }
   .session { gap: 8px; font-size: 13px; }
@@ -1444,7 +1444,7 @@ body.presentation-view-active .quick-agent {
 .ambient-brand { display: flex; align-items: center; gap: 12px; }
 .ambient-brand-mark {
   width: 48px; height: 48px; display: grid; place-items: center; border-radius: 15px;
-  color: #f9f5e8; background: var(--ambient-green); font-size: 23px; font-weight: 850;
+  color: #f9f5e8; background: var(--ambient-green); font-size: 25px; font-weight: 850;
   box-shadow: 0 8px 20px rgba(36,95,69,.18);
 }
 .ambient-brand strong, .ambient-brand small { display: block; }
@@ -1603,7 +1603,7 @@ body.presentation-view-active .quick-agent {
   .ambient-display { gap: 8px; min-height: 100dvh; padding: max(8px, env(safe-area-inset-top)) 9px max(8px, env(safe-area-inset-bottom)); }
   .ambient-header { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 9px; }
   .ambient-brand { gap: 9px; }
-  .ambient-brand-mark { width: 36px; height: 36px; border-radius: 11px; font-size: 17px; }
+  .ambient-brand-mark { width: 36px; height: 36px; border-radius: 11px; font-size: 19px; }
   .ambient-brand strong { font-size: 16px; }
   .ambient-brand small { margin-top: 0; font-size: 10px; }
   .ambient-clock { display: flex; grid-column: 1 / -1; justify-content: space-between; align-items: baseline; padding: 0 4px; }
@@ -1656,7 +1656,7 @@ body.presentation-view-active .quick-agent {
   }
   .ambient-header { grid-template-columns: minmax(150px, 1fr) auto minmax(210px, 1fr); gap: 10px; }
   .ambient-brand { gap: 9px; }
-  .ambient-brand-mark { width: 38px; height: 38px; border-radius: 12px; font-size: 18px; }
+  .ambient-brand-mark { width: 38px; height: 38px; border-radius: 12px; font-size: 20px; }
   .ambient-brand strong { font-size: 16px; }
   .ambient-brand small { margin-top: 0; font-size: 10px; }
   .ambient-clock { display: grid; grid-column: 2; grid-row: 1; padding: 0; }
