@@ -325,3 +325,13 @@ test("menu surfaces are wired into navigation, static files and checks", () => {
   assert.match(pkg.scripts.check, /src\/menu\.js/);
   assert.match(pkg.scripts.check, /public\/menu\.js/);
 });
+
+test("menu view has a narrow mobile layout consistent with other views", () => {
+  const css = fs.readFileSync(path.join(ROOT, "public", "styles.css"), "utf8");
+  assert.match(css, /\.menu-overlay \{ place-items: end center; padding: 0; \}/);
+  assert.match(css, /\.menu-dialog \{[\s\S]*border-radius: 24px 24px 0 0;/);
+  assert.match(css, /\.menu-order-delete \{ width: 40px; height: 40px;/);
+  assert.match(css, /\.menu-dish-grid, \.menu-picker-grid \{ grid-template-columns: repeat\(auto-fill, minmax\(96px, 1fr\)\)/);
+  assert.match(css, /\.menu-chef-summary \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(css, /\.menu-dish-form textarea \{[\s\S]*font: inherit;/);
+});

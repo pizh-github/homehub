@@ -486,12 +486,11 @@
         : await api("/api/menu/dishes", { method: "POST", body: JSON.stringify(payload) });
       state.editorDish = saved;
       form.elements.id.value = saved.id;
-      $("#menuDishEditorTitle").textContent = "编辑菜品";
-      $("#menuDishDelete").classList.remove("hidden");
-      if (!id) toast("菜品已保存，可以继续上传图片");
-      else toast("菜品已更新");
       await loadDishes();
-      if (!id && state.editorFile) await uploadEditorImage();
+      const hasPendingImage = !id && Boolean(state.editorFile);
+      if (hasPendingImage) await uploadEditorImage();
+      else toast(id ? "菜品已更新" : "菜品已保存");
+      closeDishEditor();
     } catch (error) {
       const errorNode = $("#menuDishEditorError");
       errorNode.textContent = error.message;
@@ -776,7 +775,7 @@
       state.editorFile = file;
       renderEditorImage();
       if (state.editorDish?.id) uploadEditorImage();
-      else toast("先保存菜品，再上传图片");
+      else toast("图片会在保存菜品时一起上传");
     });
 
     $("#menuPickerSearch")?.addEventListener("input", (event) => renderPickerGrid(event.target.value));

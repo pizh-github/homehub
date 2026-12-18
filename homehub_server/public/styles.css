@@ -2113,7 +2113,7 @@ body.presentation-view-active .quick-agent {
 }
 .menu-thumb-empty { display: grid; place-items: center; font-size: 26px; }
 .menu-order-info { display: grid; gap: 4px; min-width: 0; }
-.menu-order-name { font-size: 16px; font-weight: 800; cursor: pointer; }
+.menu-order-name { font-size: 16px; font-weight: 800; cursor: pointer; overflow-wrap: anywhere; }
 .menu-order-count { color: var(--green); }
 .menu-order-category { color: var(--muted); }
 .menu-order-items { display: grid; gap: 4px; margin-top: 2px; }
@@ -2150,15 +2150,17 @@ body.presentation-view-active .quick-agent {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 8px 12px; border: 1px dashed var(--line); border-radius: 12px; font-size: 13px;
 }
+.menu-duty-row > span { min-width: 0; overflow-wrap: anywhere; }
 .menu-duty-row button { padding: 4px 12px; font-size: 12px; }
 .menu-overlay {
-  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px;
-  background: rgba(23, 40, 33, .45); backdrop-filter: blur(2px);
+  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px;
+  background: rgba(19, 32, 29, .54); backdrop-filter: blur(5px);
 }
 .menu-dialog {
-  width: min(520px, 100%); max-height: min(86vh, 720px); overflow: auto;
-  background: var(--surface); border-radius: 18px; padding: 18px;
-  box-shadow: 0 18px 44px rgba(15, 34, 26, .25);
+  width: min(520px, 100%); max-height: calc(100dvh - 48px); overflow: auto;
+  background: var(--surface); border-radius: 22px; padding: 20px;
+  border: 1px solid rgba(227, 232, 227, .92);
+  box-shadow: 0 24px 72px rgba(19, 32, 29, .24);
   display: flex; flex-direction: column; gap: 12px;
 }
 .menu-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
@@ -2168,7 +2170,12 @@ body.presentation-view-active .quick-agent {
 .menu-editor-error { margin: 0; color: var(--red); font-size: 13px; }
 .menu-dish-form { display: grid; gap: 12px; }
 .menu-dish-form label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 680; }
-.menu-dish-form textarea { resize: vertical; }
+.menu-dish-form input, .menu-dish-form select, .menu-dish-form textarea { width: 100%; min-width: 0; }
+.menu-dish-form textarea {
+  height: auto; min-height: 88px; padding: 12px 14px; border-radius: 13px; border: 1px solid var(--line);
+  color: var(--ink); background: #fbfcfa; font: inherit; resize: vertical;
+}
+.menu-dish-form textarea:focus { outline: 2px solid #a6ceb9; border-color: var(--green); }
 .menu-dish-image-area { display: grid; place-items: center; border: 1px dashed var(--line); border-radius: 14px; padding: 10px; }
 .menu-dish-image-preview { width: 100%; max-height: 220px; object-fit: contain; border-radius: 10px; }
 .menu-dish-image-placeholder { font-size: 44px; }
@@ -2191,6 +2198,7 @@ body.presentation-view-active .quick-agent {
 .menu-chef-presets button { padding: 6px 12px; border-radius: 10px; font-size: 13px; }
 .menu-chef-range { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .menu-chef-range label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 680; }
+.menu-chef-range input { width: 100%; min-width: 0; }
 .menu-chef-meals { display: flex; flex-wrap: wrap; gap: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
 .menu-chef-meals legend { padding: 0 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .menu-chef-meals label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
@@ -2212,3 +2220,58 @@ body.presentation-view-active .quick-agent {
 .fitness-day-library-add label { flex: 1; min-width: 0; display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 680; }
 .fitness-day-library-add select { min-width: 0; }
 .fitness-detail-custom-toggle { display: flex; margin-top: 10px; }
+
+@media (max-width: 640px) {
+  .menu-layout { gap: 12px; }
+  .menu-day-card .section-head { flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
+  .menu-date-nav { flex: 1; justify-content: flex-end; min-width: 0; }
+  .menu-date-nav input[type="date"] { flex: 1; min-width: 0; max-width: 170px; height: 40px; padding: 0 10px; font-size: 14px; }
+  .menu-date-shift { min-width: 40px; height: 40px; }
+  .menu-meal-tabs { gap: 6px; }
+  .menu-meal-tab { min-height: 48px; padding: 8px 2px; font-size: 13px; }
+  .menu-meal-title-row { align-items: flex-start; }
+  .menu-meal-title { flex: 1; min-width: 0; font-size: 18px; overflow-wrap: anywhere; }
+  .menu-order-card { padding: 10px; }
+  .menu-order-main { gap: 10px; }
+  .menu-order-delete { width: 40px; height: 40px; margin: -6px -4px -6px 0; font-size: 14px; }
+  .menu-order-item { min-height: 40px; font-size: 14px; }
+  .menu-note-input { width: min(52vw, 190px); min-height: 36px; }
+  .menu-meal-actions button { width: 100%; min-height: 44px; }
+  .menu-dish-toolbar { gap: 8px; }
+  .menu-dish-toolbar input[type="search"], .menu-dish-toolbar select { height: 42px; padding: 0 12px; font-size: 13px; }
+  .menu-dish-toolbar select { max-width: 44%; }
+  .menu-dish-grid, .menu-picker-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .menu-dish-card, .menu-picker-card { padding: 7px; border-radius: 13px; }
+  .menu-dish-card .menu-thumb, .menu-picker-card .menu-thumb { height: 72px; }
+  .menu-chef-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .menu-chef-line { min-height: 44px; padding: 8px 10px; }
+  .menu-duty-row { min-height: 48px; padding: 6px 10px; }
+  .menu-duty-row button { min-height: 40px; padding: 0 14px; }
+  .menu-overlay { place-items: end center; padding: 0; }
+  .menu-dialog {
+    width: 100%; max-height: calc(100dvh - max(12px, env(safe-area-inset-top)));
+    border-width: 1px 0 0; border-radius: 24px 24px 0 0;
+    padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  .menu-dialog-header h2 { font-size: 19px; }
+  .menu-dish-form { gap: 10px; }
+  .menu-dish-image-preview { max-height: 160px; }
+  .menu-upload-button { min-height: 42px; display: inline-flex; align-items: center; }
+  .menu-dish-image-actions .quiet { min-height: 42px; }
+  .menu-dialog-actions { display: flex; }
+  .menu-dialog-actions button { flex: 1; min-width: 0; min-height: 44px; }
+  .menu-picker-footer .primary { min-height: 44px; padding: 0 18px; }
+  .menu-chef-presets { gap: 6px; }
+  .menu-chef-presets button { min-height: 40px; padding: 0 12px; }
+  .menu-chef-meals label { min-height: 36px; }
+  .fitness-day-library-add { flex-direction: column; align-items: stretch; }
+  .fitness-day-library-add button { min-height: 44px; }
+  .fitness-detail-actions button { flex: 1; min-width: 0; }
+}
+@media (max-width: 380px) {
+  .menu-chef-range { grid-template-columns: 1fr; }
+  .menu-chef-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .menu-chef-presets button { min-width: 0; padding: 0 6px; }
+  .menu-meal-tab { font-size: 12px; }
+  .menu-date-nav input[type="date"] { max-width: 142px; font-size: 13px; }
+}
