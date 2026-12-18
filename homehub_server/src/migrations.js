@@ -156,9 +156,23 @@ function migrateElectricityPricingColumn(db) {
   }
 }
 
+function migratePushChannelTable(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS user_push_channels (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      push_url TEXT NOT NULL DEFAULT '',
+      token_encrypted TEXT NOT NULL DEFAULT '',
+      token_hint TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
+
 module.exports = {
   migrateDeviceScheduleFields,
   migrateElectricityTables,
   migrateFitnessTables,
-  migrateFoodItemFields
+  migrateFoodItemFields,
+  migratePushChannelTable
 };

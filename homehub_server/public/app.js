@@ -16,7 +16,7 @@ function scrubSensitiveAuthQuery() {
 }
 
 scrubSensitiveAuthQuery();
-const state = { user: null, household: null, householdInvite: null, pendingInviteCode: new URL(window.location.href).searchParams.get("invite") || "", foods: [], activities: [], activitiesHasMore: false, devices: [], users: [], tokens: [], conversations: [], aiSettings: null, systemAiSettings: null, activeConversationId: null, agentConfigured: false, agentMode: "unconfigured", agentQuota: null, voiceConfigured: null, canManageUsers: false, isSuperAdmin: false, registrationInvites: [], today: "", editingId: null, view: "overview", foodList: { filter: "all", location: "", query: "", sort: "urgency", managing: false, expandedId: null, selectedIds: new Set() }, electricity: null, electricityAccountId: null, electricityLoginId: null, electricityBusy: false };
+const state = { user: null, household: null, householdInvite: null, pendingInviteCode: new URL(window.location.href).searchParams.get("invite") || "", foods: [], activities: [], activitiesHasMore: false, devices: [], users: [], tokens: [], conversations: [], aiSettings: null, systemAiSettings: null, activeConversationId: null, agentConfigured: false, agentMode: "unconfigured", agentQuota: null, voiceConfigured: null, canManageUsers: false, isSuperAdmin: false, registrationInvites: [], today: "", editingId: null, view: "overview", foodList: { filter: "all", location: "", query: "", sort: "urgency", managing: false, expandedId: null, selectedIds: new Set() }, electricity: null, electricityAccountId: null, electricityLoginId: null, electricityBusy: false, pushSettings: null, pushBusy: false };
 const QUICK_CONVERSATION_REUSE_MS = 60 * 60 * 1000;
 const MAX_VOICE_RECORDING_MS = 60 * 1000;
 const VOICE_LONG_PRESS_MS = 280;
@@ -289,6 +289,7 @@ function setView(view, options = {}) {
   if (target === "door-sign") window.DoorSignUI?.refresh().catch((error) => toast(error.message));
   if (target === "overview" || target === "activities") loadActivities().catch((error) => toast(error.message));
   if (target === "overview" || target === "users") loadElectricity().catch(() => {});
+  if (target === "users") loadPushSettings().catch(() => {});
   if (options.scroll !== false) window.scrollTo({ top: 0, behavior: target === "display" ? "auto" : "smooth" });
 }
 
@@ -615,7 +616,7 @@ async function enterWorkspace(user) {
   $("#accountName").textContent = displayName(user);
   $("#welcomeUser").textContent = displayName(user);
   await loadHousehold();
-  await Promise.all([loadFoods(), loadActivities(), loadDevices(), loadUsers(), loadTokens(), loadAiSettings(), loadVoiceSettings(), loadConversations(), loadElectricity()]);
+  await Promise.all([loadFoods(), loadActivities(), loadDevices(), loadUsers(), loadTokens(), loadAiSettings(), loadVoiceSettings(), loadConversations(), loadElectricity(), loadPushSettings()]);
   const initialView = location.hash.slice(1);
   setView(initialView || "overview", { updateHash: false, scroll: false });
   await handlePendingHouseholdInvite();
@@ -1667,6 +1668,52 @@ async function refreshElectricity() {
   } finally {
     state.electricityBusy = false;
   }
+}
+
+async function loadPushSettings() {
+  try {
+    state.pushSettings = await api("/api/push/settings");
+  } catch (error) {
+    state.pushSettings = { configured: false, pushUrl: "", tokenHint: "", error: error.message };
+  }
+  renderPushSettings();
+}
+
+function renderPushSettings() {
+  const card = $("#pushSettingsCard");
+  if (!card) return;
+  const settings = state.pushSettings;
+  const configured = Boolean(settings?.configured);
+  const form = $("#pushSettingsForm");
+  const stateNode = $("#pushSettingsState");
+  const formFocused = form.contains(document.activeElement);
+  stateNode.className = "muted";
+  stateNode.textContent = configured ? "已配置" : "未配置";
+  $("#pushSettingsHint").textContent = configured
+    ? `已绑定 MagicPush（令牌 ${settings.tokenHint || "已保存"}）；修改地址或令牌后点击“保存配置”。`
+    : "绑定 NAS 上 MagicPush 的推送接口后，家庭消息可以推送到你的邮箱或微信。推送令牌只加密保存在本机。";
+  if (!formFocused) form.elements.pushUrl.value = configured ? settings.pushUrl : "";
+  form.elements.pushToken.value = "";
+  form.elements.pushToken.placeholder = configured
+    ? `已绑定 ${settings.tokenHint || "推送令牌"}（留空保留）`
+    : "首次配置必填；留空则保留原令牌";
+  $("#clearPushSettings").disabled = !configured;
+  $("#testPushSettings").disabled = !configured;
+}
+
+function showPushTestResult(ok, message, detail) {
+  const node = $("#pushTestResult");
+  if (!node) return;
+  node.classList.remove("hidden", "push-test-ok", "push-test-fail");
+  node.classList.add(ok ? "push-test-ok" : "push-test-fail");
+  const counts = detail && Number.isInteger(detail.successCount)
+    ? `（成功 ${detail.successCount} / 失败 ${detail.failedCount ?? 0}）`
+    : "";
+  node.textContent = `${ok ? "✅" : "⚠️"} ${message}${counts}`;
+}
+
+function hidePushTestResult() {
+  $("#pushTestResult")?.classList.add("hidden");
 }
 
 async function saveDisplayName(event) {
@@ -2947,6 +2994,62 @@ $("#clearElectricitySettings").addEventListener("click", async () => {
     state.electricityAccountId = null;
     await loadElectricity();
     toast("已移除家庭用电配置");
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+$("#pushSettingsForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.target.querySelector('button[type="submit"]');
+  button.disabled = true;
+  state.pushBusy = true;
+  try {
+    const data = new FormData(event.target);
+    state.pushSettings = await api("/api/push/settings", {
+      method: "PUT",
+      body: JSON.stringify({ pushUrl: data.get("pushUrl"), pushToken: data.get("pushToken") })
+    });
+    hidePushTestResult();
+    renderPushSettings();
+    toast("推送配置已保存，可点击“发送测试消息”验证");
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    state.pushBusy = false;
+  }
+});
+
+$("#testPushSettings").addEventListener("click", async () => {
+  const button = $("#testPushSettings");
+  button.disabled = true;
+  try {
+    const result = await api("/api/push/test", { method: "POST", body: "{}" });
+    showPushTestResult(result.ok, result.message, result);
+    toast(result.ok ? "测试消息已发送，请到 MagicPush 配置的渠道查收" : result.message);
+  } catch (error) {
+    showPushTestResult(false, error.message, null);
+    toast(error.message);
+  } finally {
+    button.disabled = !state.pushSettings?.configured;
+  }
+});
+
+$("#clearPushSettings").addEventListener("click", async () => {
+  const confirmed = await confirmDialog({
+    title: "移除推送配置？",
+    body: "将删除本机保存的 MagicPush 推送地址与令牌，之后需要推送的家庭消息不会再推送给本账号。",
+    confirmText: "移除配置",
+    tone: "danger"
+  });
+  if (!confirmed) return;
+  try {
+    await api("/api/push/settings", { method: "DELETE" });
+    state.pushSettings = { configured: false, pushUrl: "", tokenHint: "" };
+    hidePushTestResult();
+    renderPushSettings();
+    toast("已移除推送配置");
   } catch (error) {
     toast(error.message);
   }

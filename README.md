@@ -5,6 +5,7 @@
 - **家庭物品**：有效期管理、到期提醒、地点复用、搜索筛选、墨水屏画面
 - **健身训练**：训练项目维护、按权重随机抽取每日训练、组打卡、有氧记录、日历预约、历史统计
 - **家庭用电**：概览页展示网上国网的昨日/本月/本年用电量、余额、近 30 天趋势与预估电费，账号和电价在用户页配置
+- **推送通知（MagicPush）**：每个账号可绑定 NAS 上 MagicPush 的推送接口（URL + 令牌），支持发送测试消息；未配置时相关功能只记录不推送
 - **账号与家庭**：邀请码注册、家庭共享、成员管理、超级管理员、账号删除与昵称
 - **AI 助手 / MCP**：内置文字助手管理物品与健身，也可通过 MCP 令牌接入 Codex 等外部 Agent
 
@@ -246,6 +247,13 @@ Database: /app/data/homehub.sqlite
 
 「用户 → 当前账号 → 显示名」可随时修改；留空则回退为登录名。家庭动态中的历史记录保留当时的操作信息。
 
+### 推送通知（MagicPush）
+
+- 「用户 → 推送通知」填写推送地址与推送令牌：地址形如 `http://192.168.10.11:818/api/push/{token}`（`{token}` 为占位符，会被替换为令牌），令牌为 MagicPush「接口管理」里对应推送接口的令牌。
+- 保存后点击「发送测试消息」可直接验证；测试消息标题为「小P家事板 · 推送测试」。
+- 令牌使用 `credentialEncryptionKey`（AES-256-GCM）加密保存，页面不回显；每个账号只能绑定自己的推送接口。
+- 未配置推送时，需要通知的功能只记录家庭动态，不会推送；后续的家庭点菜等模块会复用该配置。
+
 ## 健身板块
 
 - **项目**：无氧（组数/次数/重量/单边或全部）与有氧（默认时间/距离/坡度），权重 0.5/1/1.5/2，用于每日预算。
@@ -347,6 +355,9 @@ GET    /api/activities
 GET    /api/electricity
 PUT    /api/electricity/settings       POST   /api/electricity/verify
 POST   /api/electricity/refresh        DELETE /api/electricity/settings
+
+GET    /api/push/settings              PUT    /api/push/settings
+DELETE /api/push/settings              POST   /api/push/test    # 发送 MagicPush 测试消息
 
 GET    /api/foods                      POST   /api/foods
 PATCH  /api/foods/:id                  DELETE /api/foods/:id

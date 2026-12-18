@@ -23,11 +23,13 @@ const { createAgentService } = require("./agent");
 const { DEFAULT_AGENT_INPUT_QUOTA, createAgentQuotaService, grantHistoricalAgentQuota } = require("./agentQuota");
 const { createMcpHandler } = require("./mcp");
 const { createElectricityService } = require("./electricity");
+const { createPushChannelService } = require("./pushChannels");
 const {
   migrateDeviceScheduleFields,
   migrateElectricityTables,
   migrateFitnessTables,
-  migrateFoodItemFields
+  migrateFoodItemFields,
+  migratePushChannelTable
 } = require("./migrations");
 const { resolveScheduleReply, normalizeScheduleSettings, clampCheckIntervalMinutes } = require("./wakeSchedule");
 const { createFitnessService } = require("./fitness");
@@ -114,6 +116,10 @@ const electricityService = createElectricityService({
   refreshHours: config.electricityRefreshHours
 });
 electricityService.startScheduler();
+const pushChannelService = createPushChannelService({
+  db,
+  secret: config.credentialEncryptionKey || config.adminPassword
+});
 const agentQuotaService = createAgentQuotaService(db);
 const systemAsrRuntime = resolveSystemAsrConfig(config);
 const agentService = createAgentService({
@@ -343,6 +349,7 @@ function initializeDatabase() {
   migrateFitnessTables(db);
   migrateDeviceScheduleFields(db);
   migrateElectricityTables(db);
+  migratePushChannelTable(db);
   migrateSystemAiSettings();
   migrateAgentMessagesTable();
   migrateAgentPendingActionsTable();
@@ -1470,6 +1477,26 @@ async function routeApi(req, res, url) {
       title: "移除了家庭用电配置"
     });
     sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/push/settings") {
+    sendJson(res, 200, pushChannelService.getSettings(user.id));
+    return true;
+  }
+
+  if (req.method === "PUT" && url.pathname === "/api/push/settings") {
+    sendJson(res, 200, pushChannelService.saveSettings(user.id, await readJson(req)));
+    return true;
+  }
+
+  if (req.method === "DELETE" && url.pathname === "/api/push/settings") {
+    sendJson(res, 200, pushChannelService.clearSettings(user.id));
+    return true;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/push/test") {
+    sendJson(res, 200, await pushChannelService.testPush(user.id));
     return true;
   }
 
