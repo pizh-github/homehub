@@ -22,7 +22,7 @@ const MAX_VOICE_RECORDING_MS = 60 * 1000;
 const VOICE_LONG_PRESS_MS = 280;
 const VOICE_CANCEL_DISTANCE_PX = 72;
 const DISPLAY_REFRESH_MS = 30 * 1000;
-const views = new Set(["overview", "activities", "foods", "devices", "display", "agent", "users", "fitness", "door-sign"]);
+const views = new Set(["overview", "activities", "foods", "menu", "devices", "display", "agent", "users", "fitness", "door-sign"]);
 const loginPanel = $("#loginPanel");
 const workspace = $("#workspace");
 const message = $("#message");
@@ -290,6 +290,7 @@ function setView(view, options = {}) {
   if (target === "overview" || target === "activities") loadActivities().catch((error) => toast(error.message));
   if (target === "overview" || target === "users") loadElectricity().catch(() => {});
   if (target === "users") loadPushSettings().catch(() => {});
+  if (target === "menu") window.MenuUI?.refresh().catch((error) => toast(error.message));
   if (options.scroll !== false) window.scrollTo({ top: 0, behavior: target === "display" ? "auto" : "smooth" });
 }
 
@@ -693,7 +694,15 @@ const ACTIVITY_GLYPHS = {
   household_member_left: "←",
   device_paired: "▣",
   electricity_settings_updated: "电",
-  electricity_settings_cleared: "×"
+  electricity_settings_cleared: "×",
+  menu_dish_created: "菜",
+  menu_dish_updated: "↻",
+  menu_dish_archived: "−",
+  menu_order_added: "+",
+  menu_order_removed: "−",
+  menu_meal_title_updated: "✎",
+  menu_chef_duty_set: "厨",
+  menu_chef_duty_cancelled: "×"
 };
 
 function activityActor(activity) {

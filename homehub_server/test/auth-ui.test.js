@@ -147,7 +147,7 @@ test("phone and tablet presentation mode offers rich status, fullscreen and wake
   assert.match(css, /body\.presentation-view-active \.quick-agent \{[\s\S]*bottom: max\(20px, env\(safe-area-inset-bottom\)\)/);
   assert.match(css, /\.ambient-grid \{[\s\S]*grid-template-columns: minmax\(280px, \.88fr\) minmax\(430px, 1\.45fr\)/);
   assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*\.ambient-food-list \{ grid-template-columns: 1fr; \}/);
-  assert.match(app, /const views = new Set\(\["overview", "activities", "foods", "devices", "display", "agent", "users", "fitness", "door-sign"\]\)/);
+  assert.match(app, /const views = new Set\(\["overview", "activities", "foods", "menu", "devices", "display", "agent", "users", "fitness", "door-sign"\]\)/);
   assert.match(app, /navigator\.wakeLock\.request\("screen"\)/);
   assert.match(app, /document\.documentElement\.requestFullscreen/);
   assert.match(app, /button\.classList\.toggle\("hidden", !supported\)/);

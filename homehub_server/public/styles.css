@@ -2083,3 +2083,132 @@ body.presentation-view-active .quick-agent {
   .door-sign-layout { grid-template-columns: 1fr; }
   .door-sign-states-card { grid-row: auto; }
 }
+
+/* 点菜视图 */
+.menu-layout { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; align-items: start; }
+.menu-chef-card { grid-column: 1 / -1; }
+.menu-date-nav { display: flex; align-items: center; gap: 6px; }
+.menu-date-nav input[type="date"] { padding: 6px 8px; border-radius: 10px; }
+.menu-date-shift { min-width: 34px; height: 34px; border-radius: 10px; font-size: 18px; line-height: 1; }
+.menu-meal-tabs { display: flex; gap: 8px; margin: 12px 0 4px; }
+.menu-meal-tab {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 9px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  font-size: 14px; font-weight: 700; color: var(--muted);
+}
+.menu-meal-tab small { font-size: 11px; min-height: 13px; }
+.menu-meal-tab.active { color: var(--green); border-color: #9bcbb2; background: var(--green-soft); }
+.menu-meal-panel { margin-top: 10px; }
+.menu-meal-title-row { display: flex; align-items: center; gap: 8px; }
+.menu-meal-title { margin: 0; font-size: 20px; font-weight: 800; cursor: pointer; }
+.menu-title-input { flex: 1; min-width: 0; font-size: 18px; font-weight: 700; padding: 6px 10px; border-radius: 10px; }
+.menu-meal-chefs { margin: 6px 0 12px; color: var(--muted); font-size: 13px; }
+.menu-orders { display: grid; gap: 10px; }
+.menu-orders-empty { margin: 18px 0; color: var(--muted); font-size: 14px; text-align: center; }
+.menu-order-card { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; background: var(--surface); }
+.menu-order-main { display: flex; gap: 12px; align-items: flex-start; }
+.menu-thumb {
+  width: 58px; height: 58px; flex: none; border-radius: 12px; object-fit: cover;
+  border: 1px solid var(--line); background: #fff;
+}
+.menu-thumb-empty { display: grid; place-items: center; font-size: 26px; }
+.menu-order-info { display: grid; gap: 4px; min-width: 0; }
+.menu-order-name { font-size: 16px; font-weight: 800; cursor: pointer; }
+.menu-order-count { color: var(--green); }
+.menu-order-category { color: var(--muted); }
+.menu-order-items { display: grid; gap: 4px; margin-top: 2px; }
+.menu-order-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.menu-order-user { color: var(--muted); min-width: 0; }
+.menu-order-note { color: var(--green); cursor: pointer; }
+.menu-order-note-add { opacity: .7; }
+.menu-note-input { width: 160px; max-width: 60vw; padding: 3px 8px; border-radius: 8px; font-size: 13px; }
+.menu-order-delete { width: 28px; height: 28px; flex: none; font-size: 13px; }
+.menu-meal-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+.menu-dish-toolbar { display: flex; gap: 10px; margin: 10px 0 12px; }
+.menu-dish-toolbar input[type="search"] { flex: 1; min-width: 0; }
+.menu-dish-toolbar select { flex: none; }
+.menu-dish-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.menu-dish-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: left;
+}
+.menu-dish-card .menu-thumb { width: 100%; height: 76px; }
+.menu-dish-card strong { font-size: 14px; line-height: 1.3; }
+.menu-dish-card small { color: var(--muted); font-size: 11px; }
+.menu-chef-date { margin: 4px 0 8px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.menu-chef-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.menu-chef-line {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  font-size: 13px; color: var(--muted);
+}
+.menu-chef-line strong { color: var(--text); font-size: 13px; }
+.menu-chef-line.active { border-color: #9bcbb2; background: var(--green-soft); }
+.menu-my-duties { margin-top: 14px; display: grid; gap: 8px; }
+.menu-my-duties-title { margin: 0 0 2px; font-size: 14px; }
+.menu-duty-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 12px; border: 1px dashed var(--line); border-radius: 12px; font-size: 13px;
+}
+.menu-duty-row button { padding: 4px 12px; font-size: 12px; }
+.menu-overlay {
+  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px;
+  background: rgba(23, 40, 33, .45); backdrop-filter: blur(2px);
+}
+.menu-dialog {
+  width: min(520px, 100%); max-height: min(86vh, 720px); overflow: auto;
+  background: var(--surface); border-radius: 18px; padding: 18px;
+  box-shadow: 0 18px 44px rgba(15, 34, 26, .25);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.menu-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.menu-dialog-header h2 { margin: 2px 0 4px; font-size: 20px; }
+.menu-dialog-header .muted { margin: 0; font-size: 12px; }
+.menu-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
+.menu-editor-error { margin: 0; color: var(--red); font-size: 13px; }
+.menu-dish-form { display: grid; gap: 12px; }
+.menu-dish-form label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 680; }
+.menu-dish-form textarea { resize: vertical; }
+.menu-dish-image-area { display: grid; place-items: center; border: 1px dashed var(--line); border-radius: 14px; padding: 10px; }
+.menu-dish-image-preview { width: 100%; max-height: 220px; object-fit: contain; border-radius: 10px; }
+.menu-dish-image-placeholder { font-size: 44px; }
+.menu-dish-image-actions { display: flex; justify-content: center; gap: 12px; }
+.menu-upload-button {
+  position: relative; padding: 7px 16px; border: 1px solid var(--line); border-radius: 10px;
+  font-size: 13px; font-weight: 700; color: var(--green); cursor: pointer;
+}
+.menu-upload-button:hover { background: var(--green-soft); }
+.menu-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.menu-picker-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: left;
+}
+.menu-picker-card:hover { border-color: #9bcbb2; background: var(--green-soft); }
+.menu-picker-card .menu-thumb { width: 100%; height: 76px; }
+.menu-picker-card strong { font-size: 14px; }
+.menu-picker-card small { color: var(--muted); font-size: 11px; }
+.menu-chef-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.menu-chef-presets button { padding: 6px 12px; border-radius: 10px; font-size: 13px; }
+.menu-chef-range { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.menu-chef-range label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 680; }
+.menu-chef-meals { display: flex; flex-wrap: wrap; gap: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
+.menu-chef-meals legend { padding: 0 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.menu-chef-meals label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
+@media (max-width: 960px) {
+  .menu-layout { grid-template-columns: 1fr; }
+}
+.menu-picker-card { position: relative; }
+.menu-picker-card.selected { border-color: var(--green); background: var(--green-soft); }
+.menu-picker-card:disabled { opacity: .55; cursor: not-allowed; }
+.menu-picker-badge {
+  position: absolute; top: 6px; right: 6px; padding: 1px 7px; border-radius: 8px;
+  font-size: 11px; font-weight: 800; color: var(--green); background: var(--surface);
+  border: 1px solid #cfe4d5;
+}
+.menu-picker-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.menu-picker-footer .muted { font-size: 13px; }
+.fitness-detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.fitness-day-library-add { display: flex; align-items: flex-end; gap: 10px; margin-top: 12px; }
+.fitness-day-library-add label { flex: 1; min-width: 0; display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 680; }
+.fitness-day-library-add select { min-width: 0; }
+.fitness-detail-custom-toggle { display: flex; margin-top: 10px; }

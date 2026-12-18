@@ -11,6 +11,7 @@
     calendar: { month: "", today: "", days: {} },
     calendarMonth: "",
     history: [],
+    detail: null,
     customFormOpen: false,
     customFormType: "anaerobic",
     editingExerciseId: null
@@ -238,7 +239,7 @@
     return `${duration} 分钟 · ${distance} km · 坡度 ${incline}%${pace}`;
   }
 
-  function renderTodayExercise(item, interactive) {
+  function renderTodayExercise(item, interactive, editingId = interactive ? state.editingExerciseId : null) {
     if (item.type === "aerobic") {
       const done = Boolean(item.aerobic?.completed);
       const state = done ? "✓ 已完成" : "待打卡";
@@ -269,7 +270,7 @@
       `;
     }
     const doneCount = item.results.filter((result) => result.completed).length;
-    if (interactive && state.editingExerciseId === item.exerciseId) {
+    if (interactive && editingId === item.exerciseId) {
       return `
         <article class="fitness-today-exercise is-editing">
           <form class="fitness-day-edit" data-fitness-edit-form="${item.exerciseId}">
@@ -317,9 +318,9 @@
     }
   }
 
-  function renderCustomForm() {
-    if (!state.customFormOpen) return "";
-    const isAerobic = state.customFormType === "aerobic";
+  function renderCustomForm({ open = false, type = "anaerobic", submitLabel = "添加到今天" } = {}) {
+    if (!open) return "";
+    const isAerobic = type === "aerobic";
     const fields = isAerobic
       ? `
         <div class="fitness-day-edit-fields">
@@ -342,7 +343,7 @@
         <input name="name" maxlength="40" placeholder="项目名称，随意写（如：农夫行走 20 kg）" required>
         ${fields}
         <div class="fitness-day-edit-actions">
-          <button type="submit" class="primary">添加到今天</button>
+          <button type="submit" class="primary">${escapeHtml(submitLabel)}</button>
           <button type="button" class="quiet" data-fitness-custom-cancel>取消</button>
         </div>
         <p class="muted">会同时保存到「训练项目」库，不想再练可以在那里归档。</p>
@@ -375,8 +376,8 @@
       els.todayHint.textContent = "完成一组点一下打卡；「编辑」改重量/次数/组数，「移除」从今天去掉。";
       els.today.innerHTML = `
         ${progress}
-        <div class="fitness-today-list">${day.exercises.map((item) => renderTodayExercise(item, true)).join("")}</div>
-        ${renderCustomForm()}
+        <div class="fitness-today-list">${day.exercises.map((item) => renderTodayExercise(item, true, state.editingExerciseId)).join("")}</div>
+        ${renderCustomForm({ open: state.customFormOpen, type: state.customFormType, submitLabel: "添加到今天" })}
         <div class="fitness-today-actions">
           <button type="button" class="primary" data-fitness-action="finish">结束训练</button>
         </div>
@@ -584,13 +585,32 @@
   }
 
   async function refreshTodayPart() {
-    const overview = await api("/api/fitness/overview");
+    const [overview, exercisesResult] = await Promise.all([
+      api("/api/fitness/overview"),
+      api("/api/fitness/exercises")
+    ]);
     state.overview = overview;
+    state.exercises = exercisesResult.exercises;
     renderRemind(overview);
     renderToday(overview.today);
+    renderExercises(state.exercises);
     await Promise.all([loadCalendar(state.calendarMonth), loadHistory()]);
     renderCalendar();
     renderHistory();
+  }
+
+  async function refreshAfterDayChange(date) {
+    if (date === todayKey()) {
+      await refreshTodayPart();
+    } else {
+      const exercisesResult = await api("/api/fitness/exercises");
+      state.exercises = exercisesResult.exercises;
+      renderExercises(state.exercises);
+      await Promise.all([loadCalendar(state.calendarMonth), loadHistory()]);
+      renderCalendar();
+      renderHistory();
+    }
+    if (state.detail?.date === date) await reloadDetail();
   }
 
   async function handleTodayAction(action) {
@@ -624,57 +644,112 @@
     }
   }
 
-  async function handleToggleSet(exerciseId, setIndex) {
-    const date = todayKey();
+  async function handleToggleSet(exerciseId, setIndex, date = todayKey()) {
     try {
       await api(`/api/fitness/days/${date}/sets/${exerciseId}/${setIndex}/toggle`, { method: "POST" });
-      await refreshTodayPart();
+      await refreshAfterDayChange(date);
     } catch (error) {
       toast(error.message);
     }
   }
 
-  async function handleAddCustomDayExercise(input) {
+  async function handleAddCustomDayExercise(input, date = todayKey()) {
     try {
-      await api(`/api/fitness/days/${todayKey()}/custom`, { method: "POST", body: JSON.stringify(input) });
+      await api(`/api/fitness/days/${date}/custom`, { method: "POST", body: JSON.stringify(input) });
       state.customFormOpen = false;
-      toast("已添加到今天的训练");
-      await refreshTodayPart();
+      if (state.detail) state.detail.customFormOpen = false;
+      toast(date === todayKey() ? "已添加到今天的训练" : "已添加到当天训练");
+      await refreshAfterDayChange(date);
     } catch (error) {
       toast(error.message);
     }
   }
 
-  async function handleUpdateDayExercise(exerciseId, patch) {
+  async function handleUpdateDayExercise(exerciseId, patch, date = todayKey()) {
     try {
-      await api(`/api/fitness/days/${todayKey()}/exercises/${exerciseId}`, {
+      await api(`/api/fitness/days/${date}/exercises/${exerciseId}`, {
         method: "PATCH",
         body: JSON.stringify(patch)
       });
       state.editingExerciseId = null;
+      if (state.detail) state.detail.editingExerciseId = null;
       toast("已更新");
-      await refreshTodayPart();
+      await refreshAfterDayChange(date);
     } catch (error) {
       toast(error.message);
     }
   }
 
-  async function handleRemoveDayExercise(exerciseId) {
-    const item = state.overview.today.exercises.find(
-      (entry) => Number(entry.exerciseId) === Number(exerciseId)
-    );
+  async function handleRemoveDayExercise(exerciseId, date = todayKey()) {
+    const exercises = date === todayKey()
+      ? state.overview?.today?.exercises || []
+      : state.detail?.day?.exercises || [];
+    const item = exercises.find((entry) => Number(entry.exerciseId) === Number(exerciseId));
+    const dayWord = date === todayKey() ? "今天" : formatDayTitle(date);
     const confirmed = await confirmAction({
       eyebrow: "移除项目",
-      title: `从今天移除「${item?.name || "该项目"}」？`,
-      body: "只影响今天；训练项目库里的条目保留，它今天的打卡记录会被清掉。",
+      title: `从${dayWord}移除「${item?.name || "该项目"}」？`,
+      body: "只影响这一天；训练项目库里的条目保留，它当天的打卡记录会被清掉。",
       confirmText: "移除",
-      tone: "danger"
+      danger: true
     });
     if (!confirmed) return;
     try {
-      await api(`/api/fitness/days/${todayKey()}/exercises/${exerciseId}`, { method: "DELETE" });
-      toast("已从今天移除");
-      await refreshTodayPart();
+      await api(`/api/fitness/days/${date}/exercises/${exerciseId}`, { method: "DELETE" });
+      toast(`已从${dayWord}移除`);
+      await refreshAfterDayChange(date);
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  async function handleAddDayExercise(date, exerciseId) {
+    try {
+      await api(`/api/fitness/days/${date}/exercises`, {
+        method: "POST",
+        body: JSON.stringify({ exerciseId: Number(exerciseId) })
+      });
+      toast("已从项目库添加到当天训练");
+      await refreshAfterDayChange(date);
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  async function handleDetailAction(action) {
+    const detail = state.detail;
+    if (!detail) return;
+    const date = detail.date;
+    try {
+      if (action === "finish") {
+        await api(`/api/fitness/days/${date}/finish`, { method: "POST" });
+        toast("训练已结束，做得好！");
+      } else if (action === "reopen") {
+        await api(`/api/fitness/days/${date}/reopen`, { method: "POST" });
+        toast("已撤回结束，现在可以修改当天记录了");
+      } else if (action === "backfill") {
+        await api(`/api/fitness/days/${date}/backfill`, { method: "POST" });
+        toast("已创建空白训练记录，添加项目开始补记");
+      } else if (action === "start-today") {
+        const day = await api(`/api/fitness/days/${date}/start`, { method: "POST" });
+        if (day.targetShort) toast("当前目标权重小于最小项目权重，先安排最小的练起来");
+        else toast("已生成今天的训练，加油！");
+      } else if (action === "delete") {
+        const confirmed = await confirmAction({
+          eyebrow: "删除记录",
+          title: `删除 ${formatDayTitle(date)} 的训练记录？`,
+          body: "当天所有项目快照、打卡结果和有氧数据都会删除；训练项目库不受影响。",
+          confirmText: "删除",
+          danger: true
+        });
+        if (!confirmed) return;
+        await api(`/api/fitness/days/${date}`, { method: "DELETE" });
+        toast("当天训练记录已删除");
+        closeDayOverlay?.();
+        await refreshAfterDayChange(date);
+        return;
+      }
+      await refreshAfterDayChange(date);
     } catch (error) {
       toast(error.message);
     }
@@ -723,45 +798,117 @@
     }
   }
 
+  function renderDetailBody() {
+    const detail = state.detail;
+    if (!detail) return;
+    const day = detail.day;
+    const date = detail.date;
+    const today = todayKey();
+    const statusLabel = STATUS_LABELS[day.status] || day.status;
+
+    if (day.status === "none") {
+      if (date < today) {
+        els.dayBody.innerHTML = `
+          <p class="fitness-detail-status">这一天没有训练记录。</p>
+          <p class="muted">如果这天练了但忘记记录，可以补记后手动添加项目。</p>
+          <div class="fitness-detail-actions">
+            <button type="button" class="primary" data-detail-backfill>补记训练</button>
+          </div>`;
+      } else {
+        els.dayBody.innerHTML = `
+          <p class="fitness-detail-status">今天还没有训练记录。</p>
+          <div class="fitness-detail-actions">
+            <button type="button" class="primary" data-detail-start-today>开始训练</button>
+          </div>`;
+      }
+      return;
+    }
+
+    if (day.status === "planned") {
+      els.dayBody.innerHTML = `
+        <p class="fitness-detail-status">${escapeHtml(statusLabel)}</p>
+        <p class="muted">${date === today ? "请在「今日训练」卡片点击「开始训练」。" : "这天预约过但没有开始训练。"}</p>
+        ${date < today ? `<div class="fitness-detail-actions"><button type="button" class="primary" data-detail-backfill>补记训练</button></div>` : ""}`;
+      return;
+    }
+
+    const editable = day.status === "active";
+    const percent = day.totalSets ? Math.round((day.completedSets / day.totalSets) * 100) : 0;
+    const progress = `
+      <div class="fitness-progress">
+        <div class="fitness-progress-track" aria-hidden="true"><span style="width:${percent}%"></span></div>
+        <span class="fitness-progress-label">已完成 ${day.completedSets} / ${day.totalSets} 组</span>
+      </div>
+    `;
+    const exercisesHtml = day.exercises.length
+      ? day.exercises.map((item) => renderTodayExercise(item, editable, detail.editingExerciseId)).join("")
+      : `<p class="muted fitness-empty">还没有项目，从项目库或自定义添加吧。</p>`;
+
+    if (!editable) {
+      els.dayBody.innerHTML = `
+        <p class="fitness-detail-status">${escapeHtml(statusLabel)} · 完成 ${day.completedSets}/${day.totalSets} 组${day.completedAt ? ` · 结束于 ${formatTimestamp(day.completedAt)}` : ""}</p>
+        <div class="fitness-today-list">${exercisesHtml}</div>
+        <p class="muted">需要修改记录时先点「撤回结束」，改完再重新结束。</p>
+        <div class="fitness-detail-actions">
+          <button type="button" class="quiet danger-button" data-detail-delete>删除当天记录</button>
+          <button type="button" class="quiet" data-detail-reopen>撤回结束</button>
+        </div>`;
+      return;
+    }
+
+    const inDay = new Set(day.exercises.map((item) => Number(item.exerciseId)));
+    const available = state.exercises.filter((item) => !inDay.has(Number(item.id)));
+    const libraryAdd = available.length
+      ? `<form class="fitness-day-library-add" data-fitness-library-add-form>
+          <label>从项目库添加
+            <select name="exerciseId">
+              ${available.map((item) => `<option value="${item.id}">${escapeHtml(item.name)}（${item.type === "aerobic" ? "有氧" : `${escapeHtml(weightText(item))} × ${item.reps} × ${item.sets}组`}）</option>`).join("")}
+            </select>
+          </label>
+          <button type="submit" class="quiet">添加</button>
+        </form>`
+      : `<p class="muted">项目库里的项目都已加入；需要新项目请用「新建自定义项目」。</p>`;
+
+    els.dayBody.innerHTML = `
+      <p class="fitness-detail-status">${escapeHtml(statusLabel)} · 完成 ${day.completedSets}/${day.totalSets} 组</p>
+      ${progress}
+      <div class="fitness-today-list">${exercisesHtml}</div>
+      ${libraryAdd}
+      <div class="fitness-detail-custom-toggle">
+        <button type="button" class="quiet fitness-tool" data-fitness-detail-custom-toggle>新建自定义项目</button>
+      </div>
+      ${renderCustomForm({ open: detail.customFormOpen, type: detail.customFormType, submitLabel: "添加到当天" })}
+      <div class="fitness-detail-actions">
+        <button type="button" class="quiet danger-button" data-detail-delete>删除当天记录</button>
+        <button type="button" class="primary" data-detail-finish>结束训练</button>
+      </div>`;
+  }
+
+  async function reloadDetail() {
+    if (!state.detail) return;
+    const date = state.detail.date;
+    const day = await api(`/api/fitness/days/${date}`);
+    if (!state.detail || state.detail.date !== date) return;
+    state.detail.day = day;
+    renderDetailBody();
+  }
+
   async function showDayDetail(date) {
     try {
+      if (state.detail) closeDayOverlay?.();
       const day = await api(`/api/fitness/days/${date}`);
+      state.detail = {
+        date,
+        day,
+        editingExerciseId: null,
+        customFormOpen: false,
+        customFormType: "anaerobic"
+      };
       els.dayTitle.textContent = formatDayTitle(date);
-      if (day.status === "none") {
-        els.dayBody.innerHTML = `<p>这一天没有训练记录。</p>`;
-      } else {
-        const sets = day.exercises.length
-          ? day.exercises.map((item) => {
-              if (item.type === "aerobic") {
-                const done = Boolean(item.aerobic?.completed);
-                const extras = [];
-                if (item.aerobic?.avgHeartRate) extras.push(`心率 ${item.aerobic.avgHeartRate}`);
-                if (item.aerobic?.note) extras.push(escapeHtml(item.aerobic.note));
-                return `
-                  <div class="fitness-detail-exercise">
-                    <strong>${escapeHtml(item.name)}</strong>
-                    <span class="muted">有氧 · ${aerobicText(item)}${done ? " · ✓ 已完成" : " · 未打卡"}${extras.length ? ` · ${extras.join(" · ")}` : ""}</span>
-                  </div>
-                `;
-              }
-              return `
-                  <div class="fitness-detail-exercise">
-                    <strong>${escapeHtml(item.name)}</strong>
-                    <span class="muted">${weightText(item)} × ${item.reps} 次 × ${item.sets} 组</span>
-                    <div class="fitness-detail-sets">
-                      ${item.results.map((result) => `<i class="${result.completed ? "done" : ""}">${result.completed ? "✓" : "·"}</i>`).join("")}
-                    </div>
-                  </div>
-                `;
-            }).join("")
-          : `<p class="muted">没有项目快照。</p>`;
-        els.dayBody.innerHTML = `
-          <p class="fitness-detail-status">${STATUS_LABELS[day.status] || day.status} · 完成 ${day.completedSets}/${day.totalSets} 组${day.completedAt ? ` · 结束于 ${formatTimestamp(day.completedAt)}` : ""}</p>
-          ${sets}
-        `;
-      }
+      renderDetailBody();
       closeDayOverlay = () => {
         closeDayOverlay = null;
+        state.detail = null;
         closeOverlay(els.dayOverlay);
         document.removeEventListener("keydown", handleKeyDown);
       };
@@ -813,6 +960,8 @@
 
   async function saveAerobicResult({ completed }) {
     if (!currentAerobic) return;
+    const date = currentAerobic.date;
+    const exerciseId = currentAerobic.item.exerciseId;
     const form = els.aerobicForm;
     const payload = {
       completed,
@@ -823,13 +972,13 @@
       note: form.elements.note.value
     };
     try {
-      await api(`/api/fitness/days/${currentAerobic.date}/aerobic/${currentAerobic.item.exerciseId}`, {
+      await api(`/api/fitness/days/${date}/aerobic/${exerciseId}`, {
         method: "POST",
         body: JSON.stringify(payload)
       });
       closeAerobicOverlay?.();
       toast(completed ? "有氧打卡完成" : "已取消打卡");
-      await refreshTodayPart();
+      await refreshAfterDayChange(date);
     } catch (error) {
       toast(error.message);
     }
@@ -973,6 +1122,115 @@
   els.dayClose.addEventListener("click", () => closeDayOverlay?.());
   els.dayOverlay.addEventListener("click", (event) => {
     if (event.target === els.dayOverlay) closeDayOverlay?.();
+  });
+
+  els.dayBody.addEventListener("click", (event) => {
+    if (!state.detail) return;
+    const date = state.detail.date;
+    const setButton = event.target.closest("[data-toggle-set]");
+    if (setButton && !setButton.disabled) {
+      handleToggleSet(setButton.dataset.toggleSet, Number(setButton.dataset.setIndex), date);
+      return;
+    }
+    const aerobicButton = event.target.closest("[data-aerobic-confirm]");
+    if (aerobicButton && !aerobicButton.disabled) {
+      openAerobicConfirm(state.detail.day, aerobicButton.dataset.aerobicConfirm);
+      return;
+    }
+    const editButton = event.target.closest("[data-fitness-edit]");
+    if (editButton) {
+      state.detail.editingExerciseId = Number(editButton.dataset.fitnessEdit);
+      state.detail.customFormOpen = false;
+      renderDetailBody();
+      return;
+    }
+    if (event.target.closest("[data-fitness-edit-cancel]")) {
+      state.detail.editingExerciseId = null;
+      renderDetailBody();
+      return;
+    }
+    if (event.target.closest("[data-fitness-detail-custom-toggle]")) {
+      state.detail.customFormOpen = !state.detail.customFormOpen;
+      state.detail.editingExerciseId = null;
+      renderDetailBody();
+      return;
+    }
+    const typeButton = event.target.closest("[data-fitness-custom-type]");
+    if (typeButton) {
+      state.detail.customFormType = typeButton.dataset.fitnessCustomType;
+      renderDetailBody();
+      return;
+    }
+    if (event.target.closest("[data-fitness-custom-cancel]")) {
+      state.detail.customFormOpen = false;
+      renderDetailBody();
+      return;
+    }
+    const removeButton = event.target.closest("[data-fitness-remove]");
+    if (removeButton) {
+      handleRemoveDayExercise(removeButton.dataset.fitnessRemove, date);
+      return;
+    }
+    if (event.target.closest("[data-detail-finish]")) {
+      handleDetailAction("finish");
+      return;
+    }
+    if (event.target.closest("[data-detail-reopen]")) {
+      handleDetailAction("reopen");
+      return;
+    }
+    if (event.target.closest("[data-detail-delete]")) {
+      handleDetailAction("delete");
+      return;
+    }
+    if (event.target.closest("[data-detail-backfill]")) {
+      handleDetailAction("backfill");
+      return;
+    }
+    if (event.target.closest("[data-detail-start-today]")) {
+      handleDetailAction("start-today");
+    }
+  });
+
+  els.dayBody.addEventListener("submit", (event) => {
+    if (!state.detail) return;
+    const date = state.detail.date;
+    const editForm = event.target.closest("[data-fitness-edit-form]");
+    if (editForm) {
+      event.preventDefault();
+      handleUpdateDayExercise(editForm.dataset.fitnessEditForm, {
+        weightKg: editForm.elements.weightKg.value,
+        reps: editForm.elements.reps.value,
+        sets: editForm.elements.sets.value
+      }, date);
+      return;
+    }
+    const customForm = event.target.closest("[data-fitness-custom-form]");
+    if (customForm) {
+      event.preventDefault();
+      const form = customForm.elements;
+      const payload = state.detail.customFormType === "aerobic"
+        ? {
+            type: "aerobic",
+            name: form.name.value,
+            defaultDurationMin: form.defaultDurationMin.value,
+            defaultDistanceKm: form.defaultDistanceKm.value,
+            defaultIncline: form.defaultIncline.value
+          }
+        : {
+            name: form.name.value,
+            weightKg: form.weightKg.value,
+            reps: form.reps.value,
+            sets: form.sets.value
+          };
+      handleAddCustomDayExercise(payload, date);
+      return;
+    }
+    const libraryForm = event.target.closest("[data-fitness-library-add-form]");
+    if (libraryForm) {
+      event.preventDefault();
+      handleAddDayExercise(date, libraryForm.elements.exerciseId.value);
+    }
   });
 
   els.targetMinus.addEventListener("click", () => shiftTarget(-0.5));

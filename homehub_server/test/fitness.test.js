@@ -378,7 +378,7 @@ test("aerobic days use single confirm instead of set checkmarks", () => {
   assert.equal(day.completedSets, 0);
 
   assert.throws(() => service.toggleSet(1, TODAY, aerobicItem.exerciseId, 0), /aerobic confirm endpoint/);
-  assert.throws(() => service.setAerobicResult(1, "2026-07-21", aerobicItem.exerciseId, {}), /only allowed for today/);
+  assert.throws(() => service.setAerobicResult(1, "2026-07-21", aerobicItem.exerciseId, {}), /future/);
   assert.throws(
     () => service.setAerobicResult(1, TODAY, aerobicItem.exerciseId, { durationMin: -5 }),
     /durationMin/
@@ -566,11 +566,14 @@ test("fitness surfaces are wired into navigation, api routes and checks", () => 
   assert.match(html, /fitness\.js/);
 
   const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
-  assert.match(app, /"overview", "activities", "foods", "devices", "display", "agent", "users", "fitness"/);
+  assert.match(app, /"overview", "activities", "foods", "menu", "devices", "display", "agent", "users", "fitness"/);
 
   const server = fs.readFileSync(path.join(ROOT, "src", "server.js"), "utf8");
   assert.match(server, /routeFitnessApi/);
   assert.match(server, /\/fitness\.js/);
+  assert.match(server, /fitnessService\.addDayExercise/);
+  assert.match(server, /fitnessService\.backfillDay/);
+  assert.match(server, /fitnessService\.deleteDay/);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.match(pkg.scripts.check, /src\/fitness\.js/);
@@ -619,6 +622,102 @@ test("day exercise edits are rejected for non-active days", () => {
   assert.throws(() => service.updateDayExercise(1, TODAY, 1, { sets: 2 }), /not active/);
   assert.throws(() => service.addCustomDayExercise(1, TODAY, { name: "农夫行走" }), /not active/);
   assert.throws(() => service.removeDayExercise(1, TODAY, 1), /not active/);
+});
+
+test("past active days stay editable until finished, then reopen before editing", () => {
+  const db = createTestDatabase();
+  let current = "2026-07-20";
+  const service = createFitnessService({ db, today: () => current, random: () => 0 });
+  const lift = service.createExercise(1, { name: "卧推", sets: 3, priorityWeight: 1 });
+  service.startDay(1, current);
+  current = "2026-07-21";
+
+  assert.equal(service.toggleSet(1, "2026-07-20", lift.id, 0).completed, true);
+  const edited = service.updateDayExercise(1, "2026-07-20", lift.id, { sets: 2, weightKg: 22 });
+  assert.equal(edited.exercises[0].sets, 2);
+  assert.equal(edited.exercises[0].weightKg, 22);
+  const added = service.addCustomDayExercise(1, "2026-07-20", { name: "农夫行走", sets: 2, reps: 10, weightKg: 15 });
+  assert.ok(added.exercises.some((item) => item.name === "农夫行走"));
+
+  const finished = service.finishDay(1, "2026-07-20");
+  assert.equal(finished.status, "completed");
+  assert.throws(() => service.toggleSet(1, "2026-07-20", lift.id, 1), /not active/);
+  assert.throws(() => service.addCustomDayExercise(1, "2026-07-20", { name: "划船" }), /not active/);
+  assert.throws(() => service.removeDayExercise(1, "2026-07-20", lift.id), /not active/);
+
+  const reopened = service.reopenDay(1, "2026-07-20");
+  assert.equal(reopened.status, "active");
+  assert.equal(service.toggleSet(1, "2026-07-20", lift.id, 1).completed, true);
+  const removed = service.removeDayExercise(1, "2026-07-20", lift.id);
+  assert.equal(removed.day.exercises.some((item) => item.exerciseId === lift.id), false);
+
+  assert.throws(() => service.toggleSet(1, "2026-07-22", lift.id, 0), /future/);
+  assert.throws(() => service.finishDay(1, "2026-07-22"), /future/);
+  assert.throws(() => service.reopenDay(1, "2026-07-22"), /future/);
+});
+
+test("library exercises can be added to an active day", () => {
+  const db = createTestDatabase();
+  let current = "2026-07-20";
+  const service = createFitnessService({ db, today: () => current, random: () => 0 });
+  const lift = service.createExercise(1, { name: "卧推", sets: 2, priorityWeight: 1 });
+  const run = service.createExercise(1, { name: "跑步", type: "aerobic", defaultDurationMin: 30, priorityWeight: 2 });
+  service.updateSettings(1, { dailyWeightTarget: 1 });
+  service.startDay(1, current);
+  assert.deepEqual(service.getDay(1, current).exercises.map((item) => item.exerciseId), [lift.id]);
+  current = "2026-07-21";
+
+  const after = service.addDayExercise(1, "2026-07-20", { exerciseId: run.id });
+  assert.equal(after.exercises.length, 2);
+  const aerobic = after.exercises.find((item) => item.exerciseId === run.id);
+  assert.equal(aerobic.type, "aerobic");
+  assert.equal(aerobic.aerobic.completed, false);
+  const runRow = service.listExercises(1).find((item) => item.id === run.id);
+  assert.equal(runRow.selectionCount, 1);
+  assert.equal(runRow.lastSelectedDate, "2026-07-20");
+  assert.throws(() => service.addDayExercise(1, "2026-07-20", { exerciseId: run.id }), /已在当天/);
+
+  const extra = service.createExercise(1, { name: "划船" });
+  service.deleteExercise(1, extra.id);
+  assert.throws(
+    () => service.addDayExercise(1, "2026-07-20", { exerciseId: extra.id }),
+    (error) => error.statusCode === 404
+  );
+  assert.throws(() => service.addDayExercise(1, "2026-07-19", { exerciseId: lift.id }), /not active/);
+  assert.throws(() => service.addDayExercise(1, "2026-07-20", { exerciseId: "abc" }), /exerciseId/);
+});
+
+test("backfill creates a blank active day and delete removes it with counter rollback", () => {
+  const db = createTestDatabase();
+  const service = createFitnessService({ db, today: () => "2026-07-21", random: () => 0 });
+  const lift = service.createExercise(1, { name: "卧推", sets: 2 });
+  const backfilled = service.backfillDay(1, "2026-07-20");
+  assert.equal(backfilled.status, "active");
+  assert.equal(backfilled.exercises.length, 0);
+
+  const added = service.addDayExercise(1, "2026-07-20", { exerciseId: lift.id });
+  assert.equal(added.exercises.length, 1);
+  assert.equal(service.toggleSet(1, "2026-07-20", lift.id, 0).completed, true);
+  assert.throws(() => service.backfillDay(1, "2026-07-20"), /already active/);
+  assert.equal(service.listExercises(1)[0].selectionCount, 1);
+
+  const finished = service.finishDay(1, "2026-07-20");
+  assert.equal(finished.status, "completed");
+  assert.throws(() => service.backfillDay(1, "2026-07-20"), /already completed/);
+
+  const result = service.deleteDay(1, "2026-07-20");
+  assert.equal(result.ok, true);
+  assert.equal(service.getDay(1, "2026-07-20").status, "none");
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM fitness_workout_days").get().count, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM fitness_set_results").get().count, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM fitness_aerobic_results").get().count, 0);
+  const row = service.listExercises(1)[0];
+  assert.equal(row.selectionCount, 0);
+  assert.equal(row.lastSelectedDate, null);
+
+  assert.throws(() => service.backfillDay(1, "2026-07-22"), /future/);
+  assert.throws(() => service.deleteDay(1, "2026-07-22"), /future/);
+  assert.throws(() => service.deleteDay(1, "2026-07-19"), (error) => error.statusCode === 404);
 });
 
 test("custom day exercise supports aerobic items", () => {

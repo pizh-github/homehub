@@ -11,7 +11,15 @@ const ACTIVITY_TYPES = new Set([
   "device_paired",
   "electricity_settings_updated",
   "electricity_settings_cleared",
-  "user_deleted"
+  "user_deleted",
+  "menu_dish_created",
+  "menu_dish_updated",
+  "menu_dish_archived",
+  "menu_order_added",
+  "menu_order_removed",
+  "menu_meal_title_updated",
+  "menu_chef_duty_set",
+  "menu_chef_duty_cancelled"
 ]);
 
 function parseMetadata(value) {

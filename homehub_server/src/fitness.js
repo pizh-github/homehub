@@ -461,6 +461,15 @@ function createFitnessService({
     }
   }
 
+  // 训练记录编辑允许今天及过去日期；完成态需先撤回结束才可编辑。
+  function assertPastOrToday(date) {
+    const key = parseDate(date, "date");
+    if (key > today()) {
+      throw new FitnessError("future dates cannot be edited");
+    }
+    return key;
+  }
+
   function pickAndApplyDay(userId, date, dayId, existingSnapshot) {
     const settings = getSettings(userId);
     const exercises = db
@@ -548,8 +557,8 @@ function createFitnessService({
   }
 
   function requireActiveDay(userId, date) {
-    assertToday(date);
-    const existing = getDayRow(userId, date);
+    const key = assertPastOrToday(date);
+    const existing = getDayRow(userId, key);
     if (!existing || existing.status !== "active") {
       throw new FitnessError("workout is not active; start it first", 409);
     }
@@ -561,6 +570,7 @@ function createFitnessService({
   // type defaults to anaerobic; aerobic items take duration/distance/incline.
   function addCustomDayExercise(userId, date, input) {
     const existing = requireActiveDay(userId, date);
+    const dateKey = parseDate(date, "date");
     const created = createExercise(userId, input);
     const row = getExerciseRow(userId, created.id);
     const snapshot = readSnapshot(existing);
@@ -570,7 +580,7 @@ function createFitnessService({
     try {
       db.prepare(
         "UPDATE fitness_exercises SET selection_count = selection_count + 1, last_selected_date = ?, updated_at = ? WHERE id = ?"
-      ).run(today(), nowIso, created.id);
+      ).run(dateKey, nowIso, created.id);
       db.prepare("UPDATE fitness_workout_days SET selected_exercises_json = ? WHERE id = ?")
         .run(JSON.stringify(snapshot), existing.id);
       if (row.type === "aerobic") {
@@ -669,6 +679,91 @@ function createFitnessService({
     return { day: getDay(userId, date), removed: removed.name };
   }
 
+  // Appends an existing library exercise to an active workout day (today or past).
+  function addDayExercise(userId, date, input) {
+    const existing = requireActiveDay(userId, date);
+    const dateKey = parseDate(date, "date");
+    const exerciseId = Number(input?.exerciseId);
+    if (!Number.isInteger(exerciseId) || exerciseId <= 0) {
+      throw new FitnessError("exerciseId must be a positive integer");
+    }
+    const row = getExerciseRow(userId, exerciseId);
+    const snapshot = readSnapshot(existing);
+    if (snapshot.some((entry) => Number(entry.exerciseId) === exerciseId)) {
+      throw new FitnessError("该训练项目已在当天训练中", 409);
+    }
+    snapshot.push(toSnapshot(row));
+    const nowIso = new Date().toISOString();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare(
+        "UPDATE fitness_exercises SET selection_count = selection_count + 1, last_selected_date = ?, updated_at = ? WHERE id = ?"
+      ).run(dateKey, nowIso, exerciseId);
+      db.prepare("UPDATE fitness_workout_days SET selected_exercises_json = ? WHERE id = ?")
+        .run(JSON.stringify(snapshot), existing.id);
+      if (row.type === "aerobic") {
+        db.prepare(
+          "INSERT INTO fitness_aerobic_results (workout_day_id, exercise_id, completed, duration_min, distance_km, incline) VALUES (?, ?, 0, ?, ?, ?)"
+        ).run(existing.id, exerciseId, row.default_duration_min, row.default_distance_km, row.default_incline);
+      } else {
+        const insertSet = db.prepare(
+          "INSERT INTO fitness_set_results (workout_day_id, exercise_id, set_index, completed) VALUES (?, ?, ?, 0)"
+        );
+        for (let setIndex = 0; setIndex < row.sets; setIndex += 1) {
+          insertSet.run(existing.id, exerciseId, setIndex);
+        }
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return getDay(userId, dateKey);
+  }
+
+  // Creates a blank active workout for a past (or today) date without one so
+  // forgotten sessions can be recorded manually. No random selection is applied.
+  function backfillDay(userId, date) {
+    const key = assertPastOrToday(date);
+    const existing = getDayRow(userId, key);
+    if (existing?.status === "active" || existing?.status === "completed") {
+      throw new FitnessError(`workout on ${key} is already ${existing.status}`, 409);
+    }
+    const nowIso = new Date().toISOString();
+    if (existing) {
+      db.prepare(
+        "UPDATE fitness_workout_days SET status = 'active', selected_exercises_json = '[]', started_at = ?, completed_at = NULL WHERE id = ?"
+      ).run(nowIso, existing.id);
+    } else {
+      db.prepare(
+        "INSERT INTO fitness_workout_days (user_id, workout_date, status, selected_exercises_json, started_at) VALUES (?, ?, 'active', '[]', ?)"
+      ).run(userId, key, nowIso);
+    }
+    return getDay(userId, key);
+  }
+
+  // Deletes a whole workout day (results cascade) and rolls back fairness counters.
+  function deleteDay(userId, date) {
+    const key = assertPastOrToday(date);
+    const existing = getDayRow(userId, key);
+    if (!existing) throw new FitnessError("workout day not found", 404);
+    const snapshot = readSnapshot(existing);
+    const nowIso = new Date().toISOString();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const rollback = db.prepare(
+        "UPDATE fitness_exercises SET selection_count = MAX(selection_count - 1, 0), last_selected_date = CASE WHEN last_selected_date = ? THEN NULL ELSE last_selected_date END, updated_at = ? WHERE id = ?"
+      );
+      for (const item of snapshot) rollback.run(key, nowIso, item.exerciseId);
+      db.prepare("DELETE FROM fitness_workout_days WHERE id = ?").run(existing.id);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return { ok: true, date: key };
+  }
+
   function clampDayPatchNumber(value, fallback, min, max, integer) {
     if (value === undefined || value === null || value === "") return fallback;
     const number = Number(value);
@@ -678,11 +773,7 @@ function createFitnessService({
   }
 
   function toggleSet(userId, date, exerciseId, setIndex) {
-    assertToday(date);
-    const existing = getDayRow(userId, date);
-    if (!existing || existing.status !== "active") {
-      throw new FitnessError("workout is not active; start it first", 409);
-    }
+    const existing = requireActiveDay(userId, date);
     const snapshot = readSnapshot(existing);
     const item = snapshot.find((entry) => Number(entry.exerciseId) === Number(exerciseId));
     if (!item) throw new FitnessError("exercise is not part of this workout", 404);
@@ -707,11 +798,7 @@ function createFitnessService({
   }
 
   function setAerobicResult(userId, date, exerciseId, input) {
-    assertToday(date);
-    const existing = getDayRow(userId, date);
-    if (!existing || existing.status !== "active") {
-      throw new FitnessError("workout is not active; start it first", 409);
-    }
+    const existing = requireActiveDay(userId, date);
     const item = readSnapshot(existing).find((entry) => Number(entry.exerciseId) === Number(exerciseId));
     if (!item) throw new FitnessError("exercise is not part of this workout", 404);
     if (item.type !== "aerobic") {
@@ -754,8 +841,8 @@ function createFitnessService({
   }
 
   function finishDay(userId, date) {
-    assertToday(date);
-    const existing = getDayRow(userId, date);
+    const key = assertPastOrToday(date);
+    const existing = getDayRow(userId, key);
     if (!existing || existing.status !== "active") {
       throw new FitnessError("workout is not active; start it first", 409);
     }
@@ -763,19 +850,19 @@ function createFitnessService({
     db.prepare(
       "UPDATE fitness_workout_days SET status = 'completed', completed_at = ? WHERE id = ?"
     ).run(nowIso, existing.id);
-    return getDay(userId, date);
+    return getDay(userId, key);
   }
 
   function reopenDay(userId, date) {
-    assertToday(date);
-    const existing = getDayRow(userId, date);
+    const key = assertPastOrToday(date);
+    const existing = getDayRow(userId, key);
     if (!existing || existing.status !== "completed") {
       throw new FitnessError("workout is not completed", 409);
     }
     db.prepare(
       "UPDATE fitness_workout_days SET status = 'active', completed_at = NULL WHERE id = ?"
     ).run(existing.id);
-    return getDay(userId, date);
+    return getDay(userId, key);
   }
 
   function planDay(userId, date) {
@@ -885,6 +972,9 @@ function createFitnessService({
   return {
     createExercise,
     deleteExercise,
+    addDayExercise,
+    backfillDay,
+    deleteDay,
     finishDay,
     getCalendar,
     getDay,

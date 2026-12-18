@@ -28,6 +28,10 @@
         <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c4.4 0 8-3.6 8-8 0-3.9-2.8-7.2-6.6-7.9L12 2 10.6 5.1C6.8 5.8 4 9.1 4 13c0 4.4 3.6 8 8 8Zm-2.5-9.5c1.5 0 2.5 1 2.5 2.5 0-1.5 1-2.5 2.5-2.5-1.5 0-2.5-1-2.5-2.5 0 1.5-1 2.5-2.5 2.5Z"/></svg>
         <span>物品</span>
       </button>
+      <button type="button" data-view-target="menu">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 9H9V2H7v7H5V2H3v7c0 2.12 1.66 3.84 3.75 3.97V22h2.5v-9.03C11.34 12.84 13 11.12 13 9V2h-2v7Zm5-3v8h2.5v8H21V2c-2.76 0-5 2.24-5 4Z"/></svg>
+        <span>点菜</span>
+      </button>
       <button type="button" data-view-target="devices">
         <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm0 3v10h10V6H7Zm4 12v1h2v-1h-2Z"/></svg>
         <span>设备</span>
@@ -278,6 +282,138 @@
                 <button id="foodBatchDelete" class="food-batch-delete" type="button" disabled>删除</button>
               </div>
             </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" data-view-panel="menu" aria-label="点菜">
+        <div class="page-title">
+          <div><p class="eyebrow">家庭点菜</p><h1>点菜</h1></div>
+          <span id="menuDishCount" class="pill hidden"></span>
+        </div>
+        <div class="menu-layout">
+          <section class="panel menu-day-card">
+            <div class="section-head">
+              <h2>菜单</h2>
+              <div class="menu-date-nav">
+                <button type="button" class="menu-date-shift" data-menu-date-shift="-1" aria-label="前一天">‹</button>
+                <input id="menuDateInput" type="date" aria-label="菜单日期">
+                <button type="button" class="menu-date-shift" data-menu-date-shift="1" aria-label="后一天">›</button>
+              </div>
+            </div>
+            <div id="menuMealTabs" class="menu-meal-tabs" role="tablist"></div>
+            <div id="menuMealPanel" class="menu-meal-panel"></div>
+          </section>
+          <section class="panel menu-dishes-card">
+            <div class="section-head">
+              <h2>菜品库</h2>
+              <button id="createMenuDish" class="primary" type="button">新建菜品</button>
+            </div>
+            <div class="menu-dish-toolbar">
+              <input id="menuDishSearch" type="search" maxlength="40" placeholder="搜索菜品名称或描述">
+              <select id="menuDishCategoryFilter" aria-label="按分类筛选">
+                <option value="">全部分类</option>
+              </select>
+            </div>
+            <div id="menuDishGrid" class="menu-dish-grid"></div>
+          </section>
+          <section class="panel menu-chef-card">
+            <div class="section-head">
+              <h2>大厨</h2>
+              <button id="becomeMenuChef" class="primary" type="button">我来当大厨</button>
+            </div>
+            <p id="menuChefPushHint" class="muted"></p>
+            <div id="menuChefSummary" class="menu-chef-summary"></div>
+            <div id="menuMyDuties" class="menu-my-duties"></div>
+          </section>
+        </div>
+        <div id="menuDishEditorOverlay" class="menu-overlay hidden" aria-hidden="true">
+          <section class="menu-dialog" role="dialog" aria-modal="true" aria-labelledby="menuDishEditorTitle">
+            <header class="menu-dialog-header">
+              <div>
+                <p class="eyebrow">菜品库</p>
+                <h2 id="menuDishEditorTitle">新建菜品</h2>
+                <p id="menuDishEditorHint" class="muted">填名称选分类即可，图片可选。</p>
+              </div>
+              <button id="menuDishEditorClose" class="icon-button" type="button" aria-label="关闭菜品编辑器">×</button>
+            </header>
+            <form id="menuDishForm" class="menu-dish-form" autocomplete="off">
+              <input type="hidden" name="id">
+              <div class="menu-dish-image-area">
+                <img id="menuDishImagePreview" class="menu-dish-image-preview hidden" alt="菜品图片预览">
+                <div id="menuDishImagePlaceholder" class="menu-dish-image-placeholder" aria-hidden="true">🍜</div>
+              </div>
+              <div class="menu-dish-image-actions">
+                <label class="menu-upload-button">上传图片<input id="menuDishImageInput" type="file" accept="image/*" hidden></label>
+                <button id="menuDishImageRemove" class="quiet" type="button" disabled>移除图片</button>
+              </div>
+              <label>菜品名称 <input name="name" maxlength="40" required placeholder="例如：红烧肉"></label>
+              <label>分类
+                <select name="category" id="menuDishCategorySelect"></select>
+              </label>
+              <label>描述
+                <textarea name="description" maxlength="200" rows="3" placeholder="做法、口味、忌口提示（选填）"></textarea>
+              </label>
+              <div class="menu-dialog-actions">
+                <button id="menuDishDelete" class="danger-button hidden" type="button">删除菜品</button>
+                <button class="primary" type="submit">保存菜品</button>
+              </div>
+              <p id="menuDishEditorError" class="menu-editor-error hidden"></p>
+            </form>
+          </section>
+        </div>
+        <div id="menuPickerOverlay" class="menu-overlay hidden" aria-hidden="true">
+          <section class="menu-dialog" role="dialog" aria-modal="true" aria-labelledby="menuPickerTitle">
+            <header class="menu-dialog-header">
+              <div>
+                <p class="eyebrow">点菜</p>
+                <h2 id="menuPickerTitle">加菜</h2>
+                <p id="menuPickerHint" class="muted">可多选菜品，点「提交点菜」后只会推送一条汇总消息给当值大厨。</p>
+              </div>
+              <button id="menuPickerClose" class="icon-button" type="button" aria-label="关闭加菜选择器">×</button>
+            </header>
+            <input id="menuPickerSearch" type="search" maxlength="40" placeholder="搜索菜品">
+            <div id="menuPickerGrid" class="menu-picker-grid"></div>
+            <div class="menu-picker-footer">
+              <span id="menuPickerCount" class="muted">未选择菜品</span>
+              <button id="menuPickerSubmit" class="primary" type="button" disabled>提交点菜</button>
+            </div>
+          </section>
+        </div>
+        <div id="menuChefDialogOverlay" class="menu-overlay hidden" aria-hidden="true">
+          <section class="menu-dialog" role="dialog" aria-modal="true" aria-labelledby="menuChefDialogTitle">
+            <header class="menu-dialog-header">
+              <div>
+                <p class="eyebrow">大厨当值</p>
+                <h2 id="menuChefDialogTitle">我来当大厨</h2>
+                <p class="muted">选定日期区间和餐次；家人加菜、删菜会推送给当值大厨。</p>
+              </div>
+              <button id="menuChefDialogClose" class="icon-button" type="button" aria-label="关闭大厨认定">×</button>
+            </header>
+            <form id="menuChefForm" class="menu-chef-form" autocomplete="off">
+              <div class="menu-chef-presets">
+                <button type="button" data-chef-preset="today">今天</button>
+                <button type="button" data-chef-preset="tomorrow">明天</button>
+                <button type="button" data-chef-preset="week">未来 7 天</button>
+                <button type="button" data-chef-preset="month">本月</button>
+                <button type="button" data-chef-preset="year">本年</button>
+              </div>
+              <div class="menu-chef-range">
+                <label>开始日期 <input name="startDate" type="date" required></label>
+                <label>结束日期 <input name="endDate" type="date" required></label>
+              </div>
+              <fieldset class="menu-chef-meals">
+                <legend>餐次（可多选）</legend>
+                <label><input type="checkbox" name="mealType" value="breakfast">早餐</label>
+                <label><input type="checkbox" name="mealType" value="lunch">午餐</label>
+                <label><input type="checkbox" name="mealType" value="dinner" checked>晚餐</label>
+                <label><input type="checkbox" name="mealType" value="supper">夜宵</label>
+              </fieldset>
+              <div class="menu-dialog-actions">
+                <button class="primary" type="submit">认领当值</button>
+              </div>
+              <p id="menuChefFormError" class="menu-editor-error hidden"></p>
+            </form>
           </section>
         </div>
       </section>
@@ -1048,6 +1184,7 @@ bearer_token_env_var = "HOMEHUB_MCP_TOKEN"</pre>
   <script src="/markdown.js?v=20260711-3"></script>
   <script src="/app.js?v=20260720-8"></script>
   <script src="/fitness.js?v=20260720-3"></script>
+  <script src="/menu.js?v=20261219-1"></script>
   <script src="/door-sign.js?v=20261112-1"></script>
 </body>
 </html>

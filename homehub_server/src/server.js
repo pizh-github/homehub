@@ -29,10 +29,12 @@ const {
   migrateElectricityTables,
   migrateFitnessTables,
   migrateFoodItemFields,
+  migrateMenuTables,
   migratePushChannelTable
 } = require("./migrations");
 const { resolveScheduleReply, normalizeScheduleSettings, clampCheckIntervalMinutes } = require("./wakeSchedule");
 const { createFitnessService } = require("./fitness");
+const { DISH_CATEGORIES, MAX_IMAGE_BYTES, createMenuService } = require("./menu");
 const { RegistrationInviteError, createRegistrationInviteService } = require("./registrationInvites");
 const { createUserDeletionService } = require("./userDeletion");
 const { createHouseholdService } = require("./households");
@@ -119,6 +121,22 @@ electricityService.startScheduler();
 const pushChannelService = createPushChannelService({
   db,
   secret: config.credentialEncryptionKey || config.adminPassword
+});
+const menuService = createMenuService({
+  db,
+  timezone: config.timezone,
+  onActivity: (payload) => activityService.record(payload),
+  notify: ({ userIds, title, content }) => {
+    for (const targetUserId of userIds || []) {
+      pushChannelService.pushMessage(targetUserId, { title, content, type: "text" })
+        .then((result) => {
+          if (!result.sent && result.reason !== "not_configured") {
+            console.warn(`menu push to user ${targetUserId} failed: ${result.reason} ${result.message || ""}`);
+          }
+        })
+        .catch(() => {});
+    }
+  }
 });
 const agentQuotaService = createAgentQuotaService(db);
 const systemAsrRuntime = resolveSystemAsrConfig(config);
@@ -350,6 +368,7 @@ function initializeDatabase() {
   migrateDeviceScheduleFields(db);
   migrateElectricityTables(db);
   migratePushChannelTable(db);
+  migrateMenuTables(db);
   migrateSystemAiSettings();
   migrateAgentMessagesTable();
   migrateAgentPendingActionsTable();
@@ -933,7 +952,11 @@ async function routeFitnessApi(req, res, url, user) {
     sendJson(res, 200, fitnessService.getDay(userId, decodeURIComponent(fitnessDayMatch[1])));
     return;
   }
-  const fitnessDayActionMatch = url.pathname.match(/^\/api\/fitness\/days\/([^/]+)\/(start|regenerate|finish|reopen|plan)$/);
+  if (fitnessDayMatch && req.method === "DELETE") {
+    sendJson(res, 200, fitnessService.deleteDay(userId, decodeURIComponent(fitnessDayMatch[1])));
+    return;
+  }
+  const fitnessDayActionMatch = url.pathname.match(/^\/api\/fitness\/days\/([^/]+)\/(start|regenerate|finish|reopen|plan|backfill)$/);
   if (fitnessDayActionMatch && req.method === "POST") {
     const date = decodeURIComponent(fitnessDayActionMatch[1]);
     const action = fitnessDayActionMatch[2];
@@ -941,6 +964,7 @@ async function routeFitnessApi(req, res, url, user) {
     else if (action === "regenerate") sendJson(res, 200, fitnessService.regenerateDay(userId, date));
     else if (action === "finish") sendJson(res, 200, fitnessService.finishDay(userId, date));
     else if (action === "reopen") sendJson(res, 200, fitnessService.reopenDay(userId, date));
+    else if (action === "backfill") sendJson(res, 200, fitnessService.backfillDay(userId, date));
     else sendJson(res, 200, fitnessService.planDay(userId, date));
     return;
   }
@@ -965,6 +989,12 @@ async function routeFitnessApi(req, res, url, user) {
   if (fitnessCustomMatch && req.method === "POST") {
     const date = decodeURIComponent(fitnessCustomMatch[1]);
     sendJson(res, 200, fitnessService.addCustomDayExercise(userId, date, await readJson(req)));
+    return;
+  }
+  const fitnessDayExercisesMatch = url.pathname.match(/^\/api\/fitness\/days\/([^/]+)\/exercises$/);
+  if (fitnessDayExercisesMatch && req.method === "POST") {
+    const date = decodeURIComponent(fitnessDayExercisesMatch[1]);
+    sendJson(res, 200, fitnessService.addDayExercise(userId, date, await readJson(req)));
     return;
   }
   const fitnessDayExerciseMatch = url.pathname.match(/^\/api\/fitness\/days\/([^/]+)\/exercises\/(\d+)$/);
@@ -1500,6 +1530,106 @@ async function routeApi(req, res, url) {
     return true;
   }
 
+  if (req.method === "GET" && url.pathname === "/api/menu/day") {
+    sendJson(res, 200, menuService.getDay(householdId, url.searchParams.get("date")));
+    return true;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/menu/dishes") {
+    sendJson(res, 200, {
+      categories: DISH_CATEGORIES,
+      dishes: menuService.listDishes(householdId, {
+        keyword: url.searchParams.get("keyword"),
+        category: url.searchParams.get("category"),
+        includeArchived: url.searchParams.get("includeArchived") === "1"
+      })
+    });
+    return true;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/menu/dishes") {
+    sendJson(res, 201, await menuService.createDish(householdId, user.id, await readJson(req)));
+    return true;
+  }
+
+  const menuDishImageMatch = url.pathname.match(/^\/api\/menu\/dishes\/(\d+)\/image$/);
+  if (menuDishImageMatch && req.method === "PUT") {
+    const body = await readRaw(req, MAX_IMAGE_BYTES);
+    sendJson(res, 200, await menuService.saveDishImage(householdId, user.id, Number(menuDishImageMatch[1]), body));
+    return true;
+  }
+
+  if (menuDishImageMatch && req.method === "DELETE") {
+    sendJson(res, 200, await menuService.removeDishImage(householdId, user.id, Number(menuDishImageMatch[1])));
+    return true;
+  }
+
+  const menuImageMatch = url.pathname.match(/^\/api\/menu\/images\/(\d+)$/);
+  if (menuImageMatch && req.method === "GET") {
+    const variant = url.searchParams.get("variant") === "thumb" ? "thumb" : "full";
+    const image = menuService.getImage(householdId, Number(menuImageMatch[1]), variant);
+    // URL 带 ?v=版本号且换图会生成新 imageId，可安全长期缓存
+    const imageHeaders = { ETag: image.etag, "Cache-Control": "private, max-age=31536000, immutable" };
+    if (req.headers["if-none-match"] === image.etag) {
+      res.writeHead(304, imageHeaders);
+      res.end();
+      return true;
+    }
+    sendBuffer(res, 200, image.data, image.mime, imageHeaders);
+    return true;
+  }
+
+  const menuDishMatch = url.pathname.match(/^\/api\/menu\/dishes\/(\d+)$/);
+  if (menuDishMatch && req.method === "PATCH") {
+    sendJson(res, 200, await menuService.updateDish(householdId, user.id, Number(menuDishMatch[1]), await readJson(req)));
+    return true;
+  }
+
+  if (menuDishMatch && req.method === "DELETE") {
+    sendJson(res, 200, await menuService.archiveDish(householdId, user.id, Number(menuDishMatch[1])));
+    return true;
+  }
+
+  const menuMealMatch = url.pathname.match(/^\/api\/menu\/meals\/(\d{4}-\d{2}-\d{2})\/(breakfast|lunch|dinner|supper)$/);
+  if (menuMealMatch && req.method === "PUT") {
+    const body = await readJson(req);
+    sendJson(res, 200, await menuService.setMealTitle(householdId, user.id, menuMealMatch[1], menuMealMatch[2], body.title));
+    return true;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/menu/orders") {
+    sendJson(res, 201, await menuService.addOrder(householdId, user.id, await readJson(req)));
+    return true;
+  }
+
+  const menuOrderMatch = url.pathname.match(/^\/api\/menu\/orders\/(\d+)$/);
+  if (menuOrderMatch && req.method === "PATCH") {
+    const body = await readJson(req);
+    sendJson(res, 200, await menuService.updateOrderNote(householdId, user.id, Number(menuOrderMatch[1]), body.note));
+    return true;
+  }
+
+  if (menuOrderMatch && req.method === "DELETE") {
+    sendJson(res, 200, await menuService.deleteOrder(householdId, user.id, Number(menuOrderMatch[1])));
+    return true;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/menu/chefs") {
+    sendJson(res, 200, await menuService.setChefDuties(householdId, user.id, await readJson(req)));
+    return true;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/menu/chefs/mine") {
+    sendJson(res, 200, { duties: menuService.myChefDuties(user.id) });
+    return true;
+  }
+
+  const menuChefMatch = url.pathname.match(/^\/api\/menu\/chefs\/(\d+)$/);
+  if (menuChefMatch && req.method === "DELETE") {
+    sendJson(res, 200, await menuService.cancelChefDuty(householdId, user.id, Number(menuChefMatch[1])));
+    return true;
+  }
+
   if (req.method === "GET" && url.pathname === "/api/foods") {
     sendJson(res, 200, { items: allFoods(householdId), today: localDateKey(config.timezone) });
     return true;
@@ -1784,6 +1914,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/fitness.js") {
       servePublic(res, "fitness.js", "text/javascript; charset=utf-8");
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/menu.js") {
+      servePublic(res, "menu.js", "text/javascript; charset=utf-8");
       return;
     }
     if (req.method === "GET" && url.pathname === "/door-sign.js") {

@@ -169,10 +169,73 @@ function migratePushChannelTable(db) {
   `);
 }
 
+function migrateMenuTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS menu_images (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      household_id INTEGER NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+      mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
+      byte_size INTEGER NOT NULL DEFAULT 0,
+      sha256 TEXT NOT NULL DEFAULT '',
+      full_data BLOB NOT NULL,
+      thumb_data BLOB NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS menu_dishes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      household_id INTEGER NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT '其它',
+      description TEXT NOT NULL DEFAULT '',
+      image_id INTEGER REFERENCES menu_images(id) ON DELETE SET NULL,
+      image_version INTEGER NOT NULL DEFAULT 0,
+      archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_menu_dishes_household ON menu_dishes(household_id, archived);
+    CREATE TABLE IF NOT EXISTS menu_meals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      household_id INTEGER NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+      meal_date TEXT NOT NULL,
+      meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast','lunch','dinner','supper')),
+      title TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      UNIQUE(household_id, meal_date, meal_type)
+    );
+    CREATE TABLE IF NOT EXISTS menu_orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      household_id INTEGER NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+      order_date TEXT NOT NULL,
+      meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast','lunch','dinner','supper')),
+      dish_id INTEGER NOT NULL REFERENCES menu_dishes(id) ON DELETE CASCADE,
+      requested_by_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(order_date, meal_type, dish_id, requested_by_user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_menu_orders_household ON menu_orders(household_id, order_date, meal_type);
+    CREATE TABLE IF NOT EXISTS menu_chef_duties (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      household_id INTEGER NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast','lunch','dinner','supper')),
+      created_at TEXT NOT NULL,
+      UNIQUE(household_id, user_id, meal_type, start_date, end_date)
+    );
+    CREATE INDEX IF NOT EXISTS idx_menu_chef_duties_household ON menu_chef_duties(household_id, start_date, end_date);
+  `);
+}
+
 module.exports = {
   migrateDeviceScheduleFields,
   migrateElectricityTables,
   migrateFitnessTables,
   migrateFoodItemFields,
+  migrateMenuTables,
   migratePushChannelTable
 };
